@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install)",
+      "Bash(npm run build)",
+      "Bash(npm run count)",
+      "Bash(node dev/wsclient.mjs:*)",
+      "Bash(node dev/check_registry.mjs)",
+      "Bash(node dev/mcp_e2e.mjs)",
+      "Bash(bash dev/run_editor.sh:*)",
+      "Bash(bash dev/run_game.sh:*)",
+      "Bash(grep:*)"
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+server/node_modules/
+server/dist/
+.godot/
+.godot_mcp/
+dev/testproj/
+dev/.logs/

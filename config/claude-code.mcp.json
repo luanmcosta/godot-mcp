@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "godot": {
+      "command": "node",
+      "args": ["/ABSOLUTE/PATH/TO/godot-mcp/server/dist/index.js"]
+    }
+  }
+}

@@ -1,0 +1,203 @@
+# Godot MCP — 163 MCP Tools for AI-Powered Godot Development
+
+Connect AI assistants (Claude Code, Cursor, Windsurf, Cline) directly to your **Godot 4** editor — and to the **running game** — via the Model Context Protocol.
+
+```
+AI Assistant <──MCP (stdio)──> Node.js Server <──WebSocket :6505──> Godot Editor Plugin <──> Running game (MCPRuntime autoload)
+```
+
+Pure GDScript plugin: works with the **standard Godot build** (no .NET required), runs 100% locally, no account or cloud.
+
+## Highlights
+
+- **163 tools in 23 categories** — scenes, nodes, scripts, animation & AnimationTree, 3D, physics, particles, navigation, audio, tilemaps, themes, shaders, resources, refactoring, analysis, testing/QA, profiling, export.
+- **Drives the running game** — inspect the live tree, set properties, evaluate expressions, simulate keys/mouse/actions, click UI by text, type into fields, record & replay input, wait for conditions, screenshots, FPS/memory profiling.
+- **UndoRedo integration** — every editor mutation is a normal undo step (Ctrl+Z / Ctrl+Shift+Z), including deletes and reparents (owners restored correctly).
+- **Smart type parsing** — `"Vector2(100, 200)"`, `"100, 200"`, `[100, 200]`, `{"x":100,"y":200}`, `"#ff0000"`, `"red"`, `"Color(1,0,0)"`, `"res://icon.svg"`, `"BoxShape3D"`, `{"type":"BoxShape3D","size":"Vector3(1,2,1)"}`, enum names like `"floating"` — converted using the target property's real type.
+- **Structured errors with hints** — e.g. `Node not found: 'Plyer'` → *Similar nodes: Player, Player/Sprite2D…*; unknown property → closest matches; unknown signal → available signals.
+- **Auto-reconnect** — exponential backoff 1 s → 60 s; restart Godot any time, the next call reconnects transparently.
+- **Heartbeat** — 10 s ping/pong; dead connections are recycled automatically.
+- **Lite mode** — 76 core tools for clients with tool limits (Cursor, Windsurf).
+- **Permission presets** — ready-made Claude Code settings (read-only / standard / full).
+- **2D & 3D** workflows, TileMapLayer **and** legacy TileMap, GPU particles presets, shader templates.
+
+## Requirements
+
+- Godot **4.4+** (4.5+ adds full editor log capture via the `Logger` API; on 4.4 game logs and validation messages are still captured)
+- Node.js **18+**
+- An MCP client: Claude Code, Cursor, Windsurf, VS Code + Cline, Claude Desktop…
+
+## Quick start
+
+1. **Copy the plugin** — copy `addons/godot_mcp/` into your project's `addons/` folder.
+2. **Enable it** — *Project → Project Settings → Plugins → Godot MCP → Enable*. The toolbar shows `MCP: waiting`. Enabling also registers the `MCPRuntime` autoload used by the runtime tools.
+3. **Build the server**
+   ```bash
+   cd server
+   npm install
+   npm run build
+   ```
+4. **Configure your AI client** (use the absolute path to `server/dist/index.js`):
+
+   **Claude Code** — `.mcp.json` in your project root (or `claude mcp add godot -- node /abs/path/server/dist/index.js`):
+   ```json
+   {
+     "mcpServers": {
+       "godot": {
+         "command": "node",
+         "args": ["/abs/path/to/godot-mcp/server/dist/index.js"]
+       }
+     }
+   }
+   ```
+
+   **Cursor** (`.cursor/mcp.json`) / **Windsurf** (`~/.codeium/windsurf/mcp_config.json`) — same shape, with Lite mode:
+   ```json
+   {
+     "mcpServers": {
+       "godot": {
+         "command": "node",
+         "args": ["/abs/path/to/godot-mcp/server/dist/index.js"],
+         "env": { "GODOT_MCP_LITE": "1" }
+       }
+     }
+   }
+   ```
+
+   **VS Code + Cline** — *Cline → MCP Servers → Configure* and paste the same block.
+
+   On Windows use `"C:\\path\\to\\godot-mcp\\server\\dist\\index.js"`.
+
+5. Open your project in Godot, then ask the assistant something like *"Create a CharacterBody2D player with a sprite and a capsule collision, add WASD input actions, run the game and check it moves right when D is held."*
+
+Ready-made client configs are in [`config/`](config/).
+
+## Configuration
+
+| Where | Setting | Default | Meaning |
+|---|---|---|---|
+| Server env | `GODOT_MCP_PORT` | `6505` | Must match the plugin port |
+| Server env | `GODOT_MCP_HOST` | `127.0.0.1` | Editor host |
+| Server env | `GODOT_MCP_LITE` | off | `1` = expose only the 76 core tools (also `--lite`) |
+| Project Settings | `godot_mcp/port` | `6505` | Plugin listening port |
+| Project Settings | `godot_mcp/runtime_bridge_enabled` | `true` | Let debug runs of the game connect back to the editor |
+| Project Settings | `godot_mcp/allow_remote_connections` | `false` | Listen on all interfaces instead of localhost only |
+
+The runtime bridge only runs in **debug builds** (running from the editor). Release exports never open a connection.
+
+## Permission presets (Claude Code)
+
+`npm run build` generates `presets/`:
+
+- `claude-settings.readonly.json` — auto-approve the 58 read-only tools.
+- `claude-settings.standard.json` — auto-approve everything except the 11 destructive tools (delete scene/node, batch edits, file moves, script execution…), which still ask.
+- `claude-settings.full.json` — approve all `mcp__godot` tools.
+
+Merge the one you want into `.claude/settings.json` (project) or `~/.claude/settings.json` (user).
+
+## Tool categories
+
+| Category | # | Examples |
+|---|---|---|
+| Project | 7 | `get_project_info`, `search_files`, `set_project_setting`, `uid_to_path` |
+| Scene | 9 | `get_scene_tree`, `create_scene`, `play_scene`, `instance_scene` |
+| Node | 14 | `add_node`, `move_node`, `set_node_properties`, `connect_signal` (creates the handler stub) |
+| Script | 8 | `create_script`, `edit_script` (search/replace, line ranges), `validate_script` (with line numbers) |
+| Editor | 9 | `editor_screenshot`, `get_editor_errors`, `execute_editor_script`, `select_nodes` |
+| Input | 7 | `simulate_key`, `simulate_action`, `simulate_input_sequence`, `set_input_action` |
+| Runtime | 19 | `runtime_get_node`, `runtime_evaluate`, `runtime_click_ui`, `runtime_start_recording`, `runtime_wait_for` |
+| Animation | 6 | `create_animation`, `insert_keyframe` (easing names or curves) |
+| AnimationTree | 8 | `add_state`, `add_transition` (conditions/expressions/xfade), `add_blend_node`, `set_tree_parameter` |
+| 3D Scene | 6 | `add_mesh_instance` (+ auto collision), `setup_camera_3d` (look_at), `setup_environment`, `gridmap_set_cells` |
+| Physics | 6 | `add_physics_body`, `add_collision_shape`, `set_collision_layers` (by name), `physics_raycast` |
+| Particle | 5 | `apply_particle_preset` (fire, smoke, sparks, explosion, rain, snow, magic, dust, confetti, bubbles) |
+| Navigation | 6 | `add_navigation_region`, `add_navigation_agent`, `bake_navigation` |
+| Audio | 6 | `add_audio_player`, `add_audio_bus`, `add_audio_effect` (saves the bus layout) |
+| TileMap | 6 | `set_tile_cell`, `fill_tile_rect` (border / terrain), `get_tileset_info` |
+| Theme/UI | 6 | `create_theme`, `set_theme_stylebox` (StyleBoxFlat), control overrides |
+| Shader | 6 | `create_shader` (templates: dissolve, outline, flash, wave, toon, hologram, water), `set_shader_parameter` |
+| Resource | 6 | `create_resource`, `edit_resource`, `add_autoload` |
+| Batch/Refactor | 8 | `batch_set_property` (across scenes), `move_file` (updates refs + UIDs), `change_node_type` |
+| Analysis | 4 | `analyze_scene_complexity`, `analyze_signal_flow`, `find_unused_resources` |
+| Testing/QA | 6 | `run_tests`, `run_qa_scenario`, `compare_screenshot` (visual regression with diff image) |
+| Profiling | 2 | `get_performance_monitors`, `profile_frames` (avg/min/p95, spikes) |
+| Export | 3 | `list_export_presets`, `export_project` (non-blocking), `get_export_templates_info` |
+
+Full list with descriptions and flags: [`TOOLS.md`](TOOLS.md).
+
+## Runtime tools (driving the running game)
+
+`play_scene` launches the game; the `MCPRuntime` autoload connects back to the editor and every `runtime_*` / `simulate_*` call is relayed to the game process.
+
+```text
+play_scene {"mode":"main"}
+runtime_find_ui {"type":"Button"}
+runtime_click_ui {"text":"Start"}
+simulate_input_sequence {"steps":[
+  {"type":"action","action_name":"move_right","mode":"press"},
+  {"type":"wait","ms":1000},
+  {"type":"action","action_name":"move_right","mode":"release"}]}
+runtime_wait_for {"expression":"get_node('Player').position.x > 200","timeout_ms":3000}
+runtime_screenshot {}
+```
+
+Recordings are saved to `res://.godot_mcp/recordings/<name>.json` (a hidden folder Godot doesn't import).
+
+## Writing tests for `run_tests`
+
+```gdscript
+# res://tests/test_player.gd
+@tool
+extends "res://addons/godot_mcp/testing/mcp_test_case.gd"
+
+func test_default_speed():
+	var p = preload("res://scripts/player.gd").new()
+	assert_eq(p.speed, 200.0)
+	p.free()
+
+func test_scene_has_player():
+	assert_not_null(editor_root.get_node_or_null("Player"))
+```
+
+Helpers: `assert_true/false`, `assert_eq/ne`, `assert_almost`, `assert_null/not_null`, `assert_has`, `fail`. Hooks: `before_all`, `after_all`, `before_each`, `after_each`. Tests can `await`. Test files must start with `@tool` (they run inside the editor). For end-to-end checks against the running game use `run_qa_scenario`.
+
+## Security
+
+- The plugin listens on **127.0.0.1** only, unless you enable `godot_mcp/allow_remote_connections`.
+- `execute_editor_script` and `runtime_evaluate` run arbitrary code — they're marked destructive so the standard preset asks before running them.
+- The runtime bridge is disabled in release exports.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `NOT_CONNECTED` | Godot isn't open, the plugin is disabled, or ports differ. The toolbar label should read `MCP: waiting/connected`. |
+| `MCP: port 6505 busy` | Another editor instance holds the port. Change `godot_mcp/port` and `GODOT_MCP_PORT`. |
+| `GAME_NOT_RUNNING` | Call `play_scene` first. If the game runs but never connects, check the `MCPRuntime` autoload exists (disable/enable the plugin re-adds it). |
+| Runtime clicks report `signal_fallback` | Something covers the control or its `mouse_filter` blocks clicks; the tool still emitted `pressed`. |
+| `get_editor_errors` is empty on 4.4 | Editor-side log capture needs Godot 4.5+ (`Logger`). Game logs and validation errors still work. |
+| Unknown tool in Cursor/Windsurf | Lite mode hides non-core tools; unset `GODOT_MCP_LITE` if your client allows more tools. |
+
+## Project layout
+
+```
+addons/godot_mcp/
+  plugin.cfg, plugin.gd          editor plugin entry (starts server, registers handlers + autoload)
+  core/mcp_server.gd             WebSocket server, request routing, runtime relay
+  core/codec.gd                  smart type parsing + JSON serialization (shared with the game)
+  core/utils.gd                  node lookup, UndoRedo helpers, files
+  core/log_capture.gd            log ring buffer (Logger on 4.5+)
+  handlers/*.gd                  one file per tool category (23)
+  runtime/mcp_runtime.gd         autoload inside the running game
+  testing/mcp_test_case.gd       base class for run_tests
+server/
+  src/index.ts                   MCP server (stdio)
+  src/connection.ts              WebSocket client: reconnect, heartbeat, timeouts
+  src/tools/*.ts                 163 tool definitions (JSON Schema)
+presets/                         generated Claude Code permission presets
+config/                          example client configs
+```
+
+## License
+
+MIT
