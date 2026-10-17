@@ -26,7 +26,7 @@ const themeTarget = {
 };
 
 export const contentTools: ToolDef[] = [
-  // ---------------- Animation (6) ----------------
+  // ---------------- Animation (7) ----------------
   anim("list_animations", "List animations of an AnimationPlayer (or all players in the scene) with length, loop and track count.", { node_path: s.str("AnimationPlayer path. Omit for all players.") }, [], { lite: true, ro: true }),
   anim("create_animation", "Create an animation (creates the AnimationPlayer if node_path doesn't exist yet).", {
     node_path: player, name: animName, length: s.num("Seconds. Default 1."),
@@ -52,6 +52,21 @@ export const contentTools: ToolDef[] = [
   anim("remove_animation", "Delete an animation, or a single track/keyframe from it.", {
     node_path: player, name: animName, track_index: s.int("Remove only this track."), key_index: s.int("Remove only this key (needs track_index)."),
   }, ["node_path", "name"], { destructive: true }),
+  anim("add_sprite_animation", "Create or replace a frame animation (walk, idle, attack...) in SpriteFrames from a spritesheet grid or a list of images, with fps and loop. Target an AnimatedSprite2D/3D (undoable) or a SpriteFrames .tres file.", {
+    node_path: s.str("AnimatedSprite2D/AnimatedSprite3D to edit (its SpriteFrames is created if missing)."),
+    resource_path: s.str("Or: SpriteFrames .tres to create/edit."),
+    animation: s.str('Animation name. Default "default".'),
+    texture: s.str("Spritesheet image (res://). Split with hframes/vframes or frame_size."),
+    hframes: s.int("Columns in the sheet. Default 1."),
+    vframes: s.int("Rows in the sheet. Default 1."),
+    frame_size: s.val("Or: cell size in pixels, e.g. \"Vector2(32, 32)\" (columns/rows computed from the texture)."),
+    frames: s.val('Cells to use, numbered left-to-right, top-to-bottom from 0: [0,1,2], "0-5", "5-0", "0,2,4" or "row:1". Default all.'),
+    textures: s.arr("Or: one image per frame, in order (instead of texture).", { type: "string" }),
+    fps: s.num("Frames per second. Default 10 (when appending, the current value is kept)."),
+    loop: s.bool("Default true (when appending, the current value is kept)."),
+    replace: s.bool("Replace the frames if the animation exists (false appends). Default true."),
+    autoplay: s.bool("Make this the node's autoplay animation. Default false."),
+  }, [], { lite: true }),
 
   // ---------------- AnimationTree (8) ----------------
   tree("create_animation_tree", "Create an AnimationTree linked to an AnimationPlayer, with a StateMachine or BlendTree root.", {

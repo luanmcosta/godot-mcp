@@ -34,6 +34,7 @@
       "mcp__godot__compare_screenshot",
       "mcp__godot__get_performance_monitors",
       "mcp__godot__profile_frames",
+      "mcp__godot__debug_get_state",
       "mcp__godot__list_animations",
       "mcp__godot__get_animation",
       "mcp__godot__get_animation_tree",

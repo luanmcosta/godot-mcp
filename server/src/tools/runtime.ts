@@ -4,6 +4,9 @@ const input = category("Input");
 const rt = category("Runtime");
 const test = category("Testing/QA");
 const prof = category("Profiling");
+const dbg = category("Debugger");
+
+const frame = s.int("Stack frame index (0 = innermost). Default 0.");
 
 const key = s.str('Key name: "A", "Space", "Enter", "Escape", "Left", "Shift", "F1"... or a Godot keycode.');
 const mods = s.arr('Modifiers: "shift","ctrl","alt","meta".', { type: "string" });
@@ -66,7 +69,7 @@ export const runtimeTools: ToolDef[] = [
   }, ["node_path", "method"], { lite: true }),
   rt("runtime_evaluate", "Evaluate a GDScript Expression in the running game (self = node). E.g. \"get_tree().get_nodes_in_group('enemies').size()\".", {
     expression: s.str("Expression."), node_path: s.str("Node used as 'self'. Default current scene."),
-  }, ["expression"], { lite: true }),
+  }, ["expression"], { lite: true, destructive: true }),
   rt("runtime_screenshot", "Screenshot of the running game viewport.", { max_width: s.int("Default 1280.") }, [], { lite: true, ro: true }),
   rt("runtime_get_logs", "Prints/errors/warnings from the running game.", {
     level: s.enum(["all", "error", "warning", "info"], 'Default "all".'), limit: s.int("Default 100."), clear: s.bool("Clear after reading."),
@@ -138,4 +141,22 @@ export const runtimeTools: ToolDef[] = [
   prof("profile_frames", "Sample performance over a duration; returns avg/min/max/p95 FPS and frame time, memory delta, draw calls, and spikes.", {
     duration_ms: s.int("Default 3000."), target: P.target,
   }, [], { ro: true, timeoutMs: 70000 }),
+
+  // ---------------- Debugger (4) ----------------
+  dbg("debug_set_breakpoints", "Set the breakpoints of a GDScript file (replaces that file's list; [] clears). Works for games run from the editor, also while running. Returns which lines were verified.", {
+    path: s.str('Script, e.g. "res://player.gd".'),
+    lines: s.arr("1-based line numbers. [] removes all breakpoints of the file.", { type: "integer" }),
+  }, ["path", "lines"], { lite: true }),
+  dbg("debug_get_state", "Debugger state: running/paused, why it stopped (breakpoint, step, script error text), the call stack with source lines, and the locals/members of a frame.", {
+    frame,
+    depth: s.int("How many levels to expand dictionaries/arrays/objects (0-3). Default 1."),
+    include_globals: s.bool("Also list globals (autoloads, constants). Default false."),
+  }, [], { lite: true, ro: true }),
+  dbg("debug_control", "Drive the paused game: continue, next (step over), step_in, step_out, pause, or wait until a breakpoint/error stops it. Steps return the new location.", {
+    action: s.enum(["continue", "next", "step_in", "step_out", "pause", "wait"], "What to do."),
+    timeout_ms: s.int('Max wait for the game to stop. Default 10000 for "wait", 5000 otherwise.'),
+  }, ["action"], { lite: true, timeoutMs: 125000 }),
+  dbg("debug_evaluate", "Evaluate a GDScript expression in a paused stack frame (sees its locals and members), e.g. \"velocity.length() > speed\".", {
+    expression: s.str("Expression."), frame,
+  }, ["expression"], { destructive: true }),
 ];

@@ -7,6 +7,49 @@ Tipos: `novo` (funcionalidade nova), `bug` (corrigido), `melhoria` (feita), `com
 
 ---
 
+## 2026-10-17 — Debugger de scripts + animações de spritesheet
+
+Motivação: comparando com outros servidores MCP para Godot, as maiores lacunas eram depurador (breakpoints/pilha/variáveis) e montar animações de AnimatedSprite2D a partir de spritesheets.
+Contagem: 167 → **172 ferramentas** (Lite 77 → **81**), 23 → **24 categorias**; read-only 61, destrutivas 14.
+
+### Funcionalidades novas
+
+- **[novo] Categoria Debugger (4 ferramentas)**, via o **Debug Adapter (DAP) do próprio editor** (porta 6006). O editor já é o depurador dos jogos iniciados com `play_scene`, então não há processo extra nem "attach". — `core/dap_client.gd`, `handlers/debugger.gd`
+  - `debug_set_breakpoints` (Lite): define/limpa os breakpoints de um `.gd`, valida as linhas e devolve o código de cada linha. Vale também com o jogo já rodando.
+  - `debug_get_state` (Lite, ro): mostra se o jogo está pausado e por quê (breakpoint, step ou **erro de script com a mensagem**, ex.: `Invalid access of index '5'...`), a pilha com a linha de código de cada frame e os locals/members (dicionários/arrays/objetos expandidos até `depth`).
+  - `debug_control` (Lite): `continue`, `next`, `step_in`, `step_out`, `pause`, `wait` (espera um breakpoint ou erro). Os passos devolvem a nova posição.
+  - `debug_evaluate` (destructive): avalia uma expressão no frame pausado, com acesso aos locals e members.
+  - O cliente DAP conecta na inicialização do plugin e tenta de novo a cada 5 s, então pausas são detectadas mesmo antes de usar uma ferramenta de debug.
+- **[novo] `add_sprite_animation`** (Animation, Lite): cria ou substitui uma animação num `SpriteFrames` a partir de uma spritesheet (`hframes`/`vframes` ou `frame_size`; `frames` = `[0,1,2]`, `"0-5"`, `"5-0"`, `"0,2,4"`, `"row:1"`) ou de uma lista de imagens; aceita `fps`, `loop`, `replace`/append e `autoplay`. Alvo: AnimatedSprite2D/3D (com undo) ou um `.tres`. Se o nó usa um `.tres` externo, ele é editado no lugar (padrão de snapshot) e salvo; o undo restaura o arquivo. — `handlers/animation.gd`
+
+### Correções e melhorias
+
+- **[melhoria] Jogo pausado no depurador não trava mais as outras ferramentas.** Antes, com o jogo parado num breakpoint (ou num erro de script), qualquer `runtime_*` esperava até o timeout de 15 s e `play_scene` esperava 8 s à toa. Agora o relay retorna `GAME_PAUSED` na hora, com o motivo, e `play_scene`/`runtime_status` informam `paused_in_debugger`. — `core/mcp_server.gd`, `handlers/scene.gd`, `handlers/runtime.gd`
+- **[melhoria] Passos não entram no código do MCP.** Um `print()` do usuário chama o Logger do runtime (GDScript), e o `next` parava dentro de `mcp_runtime.gd`. Os passos agora continuam até sair de `res://addons/godot_mcp/`. — `handlers/debugger.gd`
+- **[bug] `reload_filesystem` retornava antes da importação** dos arquivos novos (o scan termina e a importação é agendada alguns frames depois), e um `load()` logo em seguida falhava com "not found". Agora espera vários frames ociosos seguidos. Afeta qualquer fluxo "criar arquivo → reload → usar". — `handlers/editor.gd`
+- **[bug] `runtime_evaluate` não estava marcado como destrutivo**, embora o README dissesse que estava (para o preset `standard` pedir confirmação antes de rodar código arbitrário no jogo). Corrigido. — `server/src/tools/runtime.ts`
+- **[compat] Peculiaridades do DAP do Godot 4.7** contornadas: sem resposta a `stepOut` (emulado com `next` até a pilha diminuir); `attach` falha sem jogo rodando (dispensado); `setBreakpoints` sem `source.name`/`checksums` gera erros "Bug: Dictionary::operator[]" no engine (agora enviados).
+
+### Decisões
+
+- **`debug_set_variable` foi implementado e removido:** o DAP do Godot 4.7 anuncia `supportsSetVariable`, mas **ignora** o pedido (não responde e o valor não muda). Achei melhor não entregar uma ferramenta que não funciona.
+- **Debugger como categoria própria:** não se encaixa em Runtime (que fala com o autoload do jogo) nem em Testing; usa outro canal (DAP).
+
+### Testado
+
+- Debugger com janela (GUI) e headless: breakpoint, pausa já no `_ready` (antes da ponte do runtime conectar), pilha de 2 níveis, locals/members, dicionário expandido, `evaluate` (`local_a + hp` = 52, array), `step_in` → `_helper:13`, `step_out` → `_ready:10` (2 passos), `next` pulando o Logger do addon, `pause` (pilha vazia com explicação), `continue`, erro em tempo de execução capturado com mensagem e linha, guarda `GAME_PAUSED` e casos de erro (linha fora do arquivo, não-.gd, arquivo inexistente, jogo não rodando, ação inválida).
+- SpriteFrames: grade, `row:1`, intervalo invertido, `frame_size`, lista de imagens, append preservando fps/loop, `.tres` novo, `.tres` externo atribuído ao nó com undo/redo (arquivo restaurado), `autoplay` tocando no jogo (`walk`, frame avançando) e 8 casos de erro.
+
+### Sugestões (não implementadas)
+
+- **[sugestão] `debug_set_variable`** quando o DAP do Godot passar a implementar `setVariable` (testar em versões futuras); ou contornar com um comando no runtime, que porém não funciona com o jogo pausado.
+- **[sugestão] Breakpoints condicionais / por contagem de hits:** o DAP do Godot não suporta `condition`; dá para emular parando, avaliando a condição com `evaluate` e continuando sozinho (custa uma pausa por hit).
+- **[sugestão] `debug_get_state` com `breakpoints` do editor:** hoje lista só os definidos pelo MCP; os definidos à mão no editor não aparecem (o DAP não tem "listar"). `ScriptEditor` pode expor isso em versões futuras.
+- **[sugestão] SpriteFrames: `separation`/`margin`** para spritesheets com espaçamento entre células, e `frame_duration` por frame.
+- **[sugestão] Ferramenta de undo/redo** (`editor_undo`/`editor_redo`): nos testes precisei usar `execute_editor_script` para desfazer; seria útil para a IA reverter os próprios passos.
+
+---
+
 ## 2026-10-16 — Migração para Godot 4.7.2 + screenshots, recursos e instalador
 
 Ambiente de teste: Windows 11, Godot 4.7.2-stable (`C:\godot\Godot_v4.7.2-stable_win64.exe`), Node 24, GPU NVIDIA (renderer Compatibility/opengl3 no modo `gui`).

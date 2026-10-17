@@ -175,6 +175,10 @@ func is_runtime_connected() -> bool:
 
 ## Forward a command to the running game; returns its result or an __error dict.
 func runtime_call(method: String, params: Dictionary = {}, timeout_ms: int = 15000):
+	# A game stopped in the debugger can't answer: fail fast instead of waiting for the timeout.
+	if plugin.dap and plugin.dap.paused and EditorInterface.is_playing_scene():
+		return {"__error": {"code": "GAME_PAUSED", "message": "The game is paused in the debugger (%s)." % (plugin.dap.stop_reason if plugin.dap.stop_reason != "" else "break"),
+			"suggestion": "Inspect it with debug_get_state, then resume with debug_control {\"action\":\"continue\"}.", "details": {"description": plugin.dap.stop_description} if plugin.dap.stop_description != "" else null}}
 	if not is_runtime_connected():
 		var playing := EditorInterface.is_playing_scene()
 		var msg := "The game is running but its MCP runtime bridge is not connected." if playing else "The game is not running."

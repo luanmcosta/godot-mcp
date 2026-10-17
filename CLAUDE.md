@@ -1,6 +1,6 @@
 # CLAUDE.md — Godot MCP maintenance guide
 
-MCP server (Node/TypeScript) + Godot 4.7+ editor plugin (GDScript) exposing **167 tools in 23 categories** (77 in Lite), plus a runtime autoload that lets tools drive the running game. Running log of fixes/improvements/suggestions: `docs/DEVLOG.md`.
+MCP server (Node/TypeScript) + Godot 4.7+ editor plugin (GDScript) exposing **172 tools in 24 categories** (81 in Lite), plus a runtime autoload that lets tools drive the running game. Running log of fixes/improvements/suggestions: `docs/DEVLOG.md`.
 
 ```
 AI client ──stdio/MCP──> server/ (Node) ──WebSocket :6505──> addons/godot_mcp/ (editor) ──relay──> runtime/mcp_runtime.gd (game)
@@ -20,6 +20,7 @@ AI client ──stdio/MCP──> server/ (Node) ──WebSocket :6505──> add
 | `addons/godot_mcp/core/mcp_server.gd` | TCP+WebSocket server, request dispatch, **runtime relay** (`runtime_call`). |
 | `addons/godot_mcp/core/codec.gd` | Smart type parsing + JSON serialization (`json_text()` = wire format). **No editor APIs** (also loaded by the game). |
 | `addons/godot_mcp/core/capture.gd` | Off-screen rendering in a temporary SubViewport (camera view, isolated node, bounds). **No editor APIs** (used by `screenshot_camera` on both sides). |
+| `addons/godot_mcp/core/dap_client.gd` | Editor-only Node: client of the editor's **Debug Adapter** (TCP 6006). Connects at startup and retries; tracks `paused`/`stop_reason` so `runtime_call` and `play_scene` fail fast while the game sits at a breakpoint. Used by `handlers/debugger.gd`. |
 | `addons/godot_mcp/core/utils.gd` | Extends codec: node lookup, UndoRedo helpers, file helpers, layer bits. Editor-only. |
 | `addons/godot_mcp/handlers/<category>.gd` | One file per category; implements the tools. |
 | `addons/godot_mcp/runtime/mcp_runtime.gd` | Autoload inside the game: input simulation, recording, UI automation, profiling. Its commands have short names (`key`, `click_ui`, `perf`…). |
@@ -28,13 +29,13 @@ AI client ──stdio/MCP──> server/ (Node) ──WebSocket :6505──> add
 
 ## Adding or changing a tool (checklist)
 
-1. **Definition** — add to the right `server/src/tools/*.ts` with `category(...)`. Name in `snake_case`, params documented. Set `ro: true` if read-only, `destructive: true` if it deletes/overwrites/runs code, `lite: true` only if it belongs in the 77-tool core set, `timeoutMs` if it can take > 30s.
+1. **Definition** — add to the right `server/src/tools/*.ts` with `category(...)`. Name in `snake_case`, params documented. Set `ro: true` if read-only, `destructive: true` if it deletes/overwrites/runs code, `lite: true` only if it belongs in the 81-tool core set, `timeoutMs` if it can take > 30s.
 2. **Implementation** — in `addons/godot_mcp/handlers/<category>.gd`: add `"tool_name": tool_name` to `get_commands()` and write `func tool_name(p: Dictionary):` returning a Dictionary (or `err(...)`).
    - Runtime-side behaviour: add a `cmd_*` in `runtime/mcp_runtime.gd`, register it in `_register()`, and forward from the editor handler with `await rt("short_name", p, timeout_ms)`.
 3. **Build** — `cd server && npm run build` (regenerates `TOOLS.md` and `presets/`).
 4. **Verify names match** — `node dev/check_registry.mjs` (editor must be open). Must print `missing in Godot: []  extra in Godot: []`.
 5. **Test** — call it via `node dev/wsclient.mjs '[["tool_name",{...}]]'`, then check `grep "SCRIPT ERROR" dev/.logs/editor.log` is empty.
-6. If the count changes, update the numbers in `README.md` (167 / 77 / per-category table, preset counts), `plugin.cfg`, `.claude/commands/test-godot.md` and here.
+6. If the count changes, update the numbers in `README.md` (172 / 81 / per-category table, preset counts), `plugin.cfg`, `.claude/commands/test-godot.md` and here.
 7. Log what you changed (and any improvement you spotted but didn't do) in `docs/DEVLOG.md`.
 
 ## Handler conventions
@@ -60,6 +61,9 @@ AI client ──stdio/MCP──> server/ (Node) ──WebSocket :6505──> add
 - Off-screen rendering (`capture.gd`): set `canvas_transform` only after the SubViewport is in the tree; copies made with `duplicate()` live outside the edited scene, so their `Camera2D/3D` become current (disable them) and Controls get the editor's auto-translation (`auto_translate_mode = DISABLED` on the viewport).
 - The 2D/3D editor viewports are collapsed to 2×2 while their main screen is hidden; `capture_editor_image` switches screens temporarily.
 - The editor won't open a scene with missing dependencies (GUI shows "Fix Dependencies"); `open_scene` reports `OPEN_FAILED` with the list.
+- Godot 4.7 debug adapter quirks: `attach` fails without a running game (not needed: games from play_scene are already debugged); **no `stepOut`** response (emulated with `next` until the stack shrinks); `setVariable` is advertised but **ignored**; `setBreakpoints` needs `source.name` and `source.checksums` or the engine prints "Bug: Dictionary::operator[]". A user `print()` calls the runtime's Logger, so steps land in `res://addons/godot_mcp/` code: `_step` keeps stepping over it.
+- While the game is paused in the debugger its main thread is frozen: MCPRuntime can't answer (handled by the `GAME_PAUSED` guard).
+- After `fs.scan()` imports are queued a few frames later; wait for several consecutive idle frames (`reload_filesystem`), not the first one.
 - `AnimationNodeBlendTree.can_connect_node` is **not exposed** to scripts; validate manually.
 - State machines/blend trees have no public node list — read property names (`states/<name>/node`, `nodes/<name>/node`) like `_names()` does.
 - Every handler/core script needs `@tool` (non-tool scripts become placeholders in the editor and their methods don't run). Same for user test files.
@@ -81,7 +85,7 @@ cd server && npm install && npm run build && cd ..
 export GODOT_BIN=/path/to/godot            # editor binary
 bash dev/run_editor.sh                     # creates dev/testproj (symlinks addons), starts headless editor on :6505
 node dev/wsclient.mjs '[["get_scene_tree",{}],["add_node",{"type":"Sprite2D","name":"S"}]]'
-node dev/check_registry.mjs                # server tool names == Godot commands (167)
+node dev/check_registry.mjs                # server tool names == Godot commands (172)
 node dev/mcp_e2e.mjs                       # real MCP protocol: tools/list, calls, lite mode, not-connected error
 bash dev/run_game.sh start                 # run the game headless so runtime_* tools work; `stop` to end
 bash dev/run_editor.sh stop
@@ -95,7 +99,7 @@ bash dev/run_editor.sh stop
 
 ## Release checklist
 
-1. `npm run build` → `npm run count` shows `Categories: 23  Total: 167  Lite: 77` (or the new numbers, documented).
+1. `npm run build` → `npm run count` shows `Categories: 24  Total: 172  Lite: 81` (or the new numbers, documented).
 2. `node dev/check_registry.mjs` clean; `node dev/mcp_e2e.mjs` passes; 0 `SCRIPT ERROR`.
 3. Bump `version` in `server/package.json`, `addons/godot_mcp/plugin.cfg` and the `version` sent in `connection.ts`/`index.ts`.
 4. Zip without `server/node_modules`, `server/dist`, `dev/testproj`, `dev/.logs`.

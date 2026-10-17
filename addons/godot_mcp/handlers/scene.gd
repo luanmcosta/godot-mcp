@@ -173,6 +173,9 @@ func play_scene(p: Dictionary):
 	var t0 = Time.get_ticks_msec()
 	while not fresh.call() and Time.get_ticks_msec() - t0 < 8000:
 		await plugin.get_tree().process_frame
+		if plugin.dap and plugin.dap.paused:
+			return {"playing": true, "mode": mode, "runtime_connected": false, "paused_in_debugger": true,
+				"reason": plugin.dap.stop_reason, "note": "The game stopped in the debugger before the runtime bridge connected. Use debug_get_state / debug_control."}
 		if Time.get_ticks_msec() - t0 > 3000 and not EditorInterface.is_playing_scene():
 			return err("The game failed to launch.", "Check the Output/Debugger panel for errors (missing main scene, script errors, or no display available).", null, "LAUNCH_FAILED")
 	var connected = fresh.call()

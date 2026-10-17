@@ -9,10 +9,11 @@ const HANDLERS := [
 	"project", "scene", "node", "script", "editor", "input", "runtime",
 	"animation", "animation_tree", "scene_3d", "physics", "particle", "navigation",
 	"audio", "tilemap", "theme", "shader", "resource", "batch", "analysis",
-	"testing", "profiling", "export",
+	"testing", "profiling", "export", "debugger",
 ]
 
 var server: Node
+var dap: Node # client of the editor's Debug Adapter (core/dap_client.gd)
 var utils
 var log_capture
 var handlers: Array = []
@@ -30,6 +31,11 @@ func _enter_tree() -> void:
 	server.name = "GodotMCPServer"
 	server.plugin = self
 	add_child(server)
+
+	dap = preload("res://addons/godot_mcp/core/dap_client.gd").new()
+	dap.name = "GodotMCPDebugger"
+	add_child(dap)
+	dap.start(int(EditorInterface.get_editor_settings().get_setting("network/debug_adapter/remote_port")) if EditorInterface.get_editor_settings().has_setting("network/debug_adapter/remote_port") else 6006)
 
 	for h in HANDLERS:
 		var scr = load("res://addons/godot_mcp/handlers/%s.gd" % h)
@@ -58,6 +64,10 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	if dap:
+		dap.stop()
+		dap.queue_free()
+		dap = null
 	if server:
 		server.stop()
 		server.queue_free()

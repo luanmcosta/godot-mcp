@@ -30,6 +30,9 @@ func get_commands() -> Dictionary:
 
 func runtime_status(_p: Dictionary):
 	var playing = EditorInterface.is_playing_scene()
+	if playing and plugin.dap and plugin.dap.paused:
+		return {"running": true, "paused_in_debugger": true, "reason": plugin.dap.stop_reason, "playing_scene": EditorInterface.get_playing_scene(),
+			"hint": "The game is stopped in the debugger: debug_get_state shows where; debug_control {\"action\":\"continue\"} resumes."}
 	if not server.is_runtime_connected():
 		return {"running": playing, "connected": false, "playing_scene": EditorInterface.get_playing_scene(),
 			"hint": "Start the game with play_scene." if not playing else "Game is running but the MCPRuntime autoload hasn't connected (debug builds only; check autoload list)."}

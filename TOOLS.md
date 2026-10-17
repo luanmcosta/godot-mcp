@@ -63,7 +63,7 @@
 | Runtime | `runtime_get_node` | ✓ | ✓ |  | Inspect a live node in the running game: properties, script vars, groups. |
 | Runtime | `runtime_set_property` | ✓ |  |  | Set a property on a live node in the running game (not saved). |
 | Runtime | `runtime_call_method` | ✓ |  |  | Call a method on a live node in the running game. |
-| Runtime | `runtime_evaluate` | ✓ |  |  | Evaluate a GDScript Expression in the running game (self = node). E.g. "get_tree().get_nodes_in_group('enemies').size()". |
+| Runtime | `runtime_evaluate` | ✓ |  | ⚠ | Evaluate a GDScript Expression in the running game (self = node). E.g. "get_tree().get_nodes_in_group('enemies').size()". |
 | Runtime | `runtime_screenshot` | ✓ | ✓ |  | Screenshot of the running game viewport. |
 | Runtime | `runtime_get_logs` | ✓ | ✓ |  | Prints/errors/warnings from the running game. |
 | Runtime | `runtime_start_recording` |  |  |  | Start recording player input in the running game for later replay. |
@@ -85,12 +85,17 @@
 | Testing/QA | `compare_screenshot` |  | ✓ |  | Compare current screenshot against a baseline; returns diff ratio, pass/fail and a diff image. |
 | Profiling | `get_performance_monitors` | ✓ | ✓ |  | Snapshot of performance monitors: FPS, frame/process/physics time, memory, objects, nodes, draw calls, primitives, video memory. |
 | Profiling | `profile_frames` |  | ✓ |  | Sample performance over a duration; returns avg/min/max/p95 FPS and frame time, memory delta, draw calls, and spikes. |
+| Debugger | `debug_set_breakpoints` | ✓ |  |  | Set the breakpoints of a GDScript file (replaces that file's list; [] clears). Works for games run from the editor, also while running. Returns which lines were verified. |
+| Debugger | `debug_get_state` | ✓ | ✓ |  | Debugger state: running/paused, why it stopped (breakpoint, step, script error text), the call stack with source lines, and the locals/members of a frame. |
+| Debugger | `debug_control` | ✓ |  |  | Drive the paused game: continue, next (step over), step_in, step_out, pause, or wait until a breakpoint/error stops it. Steps return the new location. |
+| Debugger | `debug_evaluate` |  |  | ⚠ | Evaluate a GDScript expression in a paused stack frame (sees its locals and members), e.g. "velocity.length() > speed". |
 | Animation | `list_animations` | ✓ | ✓ |  | List animations of an AnimationPlayer (or all players in the scene) with length, loop and track count. |
 | Animation | `create_animation` | ✓ |  |  | Create an animation (creates the AnimationPlayer if node_path doesn't exist yet). |
 | Animation | `get_animation` |  | ✓ |  | Get tracks and keyframes of an animation. |
 | Animation | `add_animation_track` | ✓ |  |  | Add a track (value, position_3d, rotation_3d, scale_3d, method, bezier, audio, animation) to an animation. |
 | Animation | `insert_keyframe` | ✓ |  |  | Insert keyframes with easing. Give track_index or track_path (track auto-created). keys: [{time, value, easing}]. |
 | Animation | `remove_animation` |  |  | ⚠ | Delete an animation, or a single track/keyframe from it. |
+| Animation | `add_sprite_animation` | ✓ |  |  | Create or replace a frame animation (walk, idle, attack...) in SpriteFrames from a spritesheet grid or a list of images, with fps and loop. Target an AnimatedSprite2D/3D (undoable) or a SpriteFrames .tres file. |
 | AnimationTree | `create_animation_tree` |  |  |  | Create an AnimationTree linked to an AnimationPlayer, with a StateMachine or BlendTree root. |
 | AnimationTree | `get_animation_tree` |  | ✓ |  | Describe an AnimationTree: root type, states, transitions, blend nodes, connections and parameters. |
 | AnimationTree | `add_state` |  |  |  | Add a state to a state machine (an animation, nested state machine, blend space or blend tree). |

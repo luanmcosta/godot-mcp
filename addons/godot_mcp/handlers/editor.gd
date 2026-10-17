@@ -190,8 +190,12 @@ func reload_filesystem(_p: Dictionary):
 	fs.scan()
 	var t0 = Time.get_ticks_msec()
 	await plugin.get_tree().process_frame
-	while fs.is_scanning() and Time.get_ticks_msec() - t0 < 30000:
+	# New/changed assets are imported after the scan (queued a few frames later); until then ResourceLoader
+	# can't load them. Done when the filesystem stayed idle for a while, not at the first idle frame.
+	var idle = 0
+	while idle < 15 and Time.get_ticks_msec() - t0 < 60000:
 		await plugin.get_tree().process_frame
+		idle = 0 if fs.is_scanning() or (fs.has_method("is_importing") and fs.is_importing()) else idle + 1
 	return {"rescanned": true, "ms": Time.get_ticks_msec() - t0}
 
 

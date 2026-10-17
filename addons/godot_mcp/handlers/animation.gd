@@ -19,6 +19,7 @@ func get_commands() -> Dictionary:
 		"add_animation_track": add_animation_track,
 		"insert_keyframe": insert_keyframe,
 		"remove_animation": remove_animation,
+		"add_sprite_animation": add_sprite_animation,
 	}
 
 
@@ -291,3 +292,220 @@ func remove_animation(p: Dictionary):
 	u.ur().add_undo_method(lib, "add_animation", parts[1], a)
 	u.commit()
 	return {"removed_animation": p.name}
+
+
+# ---------------------------------------------------------------- SpriteFrames (AnimatedSprite2D/3D)
+
+## Frame cells to use: null = all; [0, 2, 4]; "0-5"; "0,2,4"; "row:1" (needs cols).
+func _frame_indices(spec, total: int, cols: int):
+	var out = []
+	if spec == null:
+		return range(total)
+	if typeof(spec) == TYPE_ARRAY:
+		for v in spec:
+			out.append(int(v))
+	else:
+		var s = str(spec).strip_edges()
+		if s.begins_with("row:"):
+			var row = s.substr(4).to_int()
+			for c in cols:
+				out.append(row * cols + c)
+		else:
+			for part in s.split(",", false):
+				part = part.strip_edges()
+				if part.contains("-"):
+					var a = part.get_slice("-", 0).to_int()
+					var b = part.get_slice("-", 1).to_int()
+					var step = 1 if b >= a else -1
+					for i in range(a, b + step, step):
+						out.append(i)
+				elif part.is_valid_int():
+					out.append(part.to_int())
+				else:
+					return err("Invalid frames '%s'." % s, "Use [0,1,2], \"0-5\", \"0,2,4\" or \"row:1\".", null, "INVALID_ARGUMENT")
+	for i in out:
+		if i < 0 or i >= total:
+			return err("Frame %d is outside the sheet (0-%d)." % [i, total - 1], "Cells are numbered left to right, top to bottom, starting at 0.", null, "INVALID_ARGUMENT")
+	if out.is_empty():
+		return err("No frames selected.", "", null, "INVALID_ARGUMENT")
+	return out
+
+
+func _load_texture(path_raw):
+	var path = res_path({"path": path_raw})
+	if not ResourceLoader.exists(path):
+		return err("Texture not found: %s" % path, "Use search_files with pattern \"*.png\".", null, "NOT_FOUND")
+	var t = load(path)
+	if not t is Texture2D:
+		return err("%s is not a texture." % path, "", null, "INVALID_TYPE")
+	return t
+
+
+func _sprite_textures(p: Dictionary):
+	if p.has("textures"):
+		var list = []
+		for raw in p.textures:
+			var t = _load_texture(raw)
+			if u.is_error(t): return t
+			list.append(t)
+		if list.is_empty():
+			return err("textures is empty.", "", null, "INVALID_ARGUMENT")
+		return {"textures": list, "frame_size": list[0].get_size()}
+	if not p.has("texture"):
+		return err("Pass texture (a spritesheet) or textures (one image per frame).", "", null, "MISSING_ARGUMENT")
+	var sheet = _load_texture(p.texture)
+	if u.is_error(sheet): return sheet
+	var size = sheet.get_size()
+	var cell = Vector2.ZERO
+	var cols = 1
+	var rows = 1
+	if p.has("frame_size"):
+		var fs = u.parse_value(p.frame_size, TYPE_VECTOR2)
+		if not fs is Vector2 or fs.x < 1 or fs.y < 1:
+			return err("Invalid frame_size '%s'." % str(p.frame_size), "Pass \"Vector2(32, 32)\" or [32, 32].", null, "INVALID_ARGUMENT")
+		cell = fs
+		cols = int(size.x / fs.x)
+		rows = int(size.y / fs.y)
+		if cols < 1 or rows < 1:
+			return err("frame_size %s is larger than the texture %s." % [str(fs), str(size)], "", null, "INVALID_ARGUMENT")
+	else:
+		cols = int(p.get("hframes", 1))
+		rows = int(p.get("vframes", 1))
+		if cols < 1 or rows < 1:
+			return err("hframes and vframes must be >= 1.", "", null, "INVALID_ARGUMENT")
+		cell = size / Vector2(cols, rows)
+	var idx = _frame_indices(p.get("frames"), cols * rows, cols)
+	if u.is_error(idx): return idx
+	var list2 = []
+	for i in idx:
+		var at = AtlasTexture.new()
+		at.atlas = sheet
+		at.region = Rect2(Vector2(i % cols, i / cols) * cell, cell)
+		list2.append(at)
+	return {"textures": list2, "frame_size": cell, "grid": Vector2i(cols, rows), "cells": idx}
+
+
+## fps/loop = null keeps the animation's current values when appending (defaults 10 / true otherwise).
+func _fill_frames(sf: SpriteFrames, anim: String, textures: Array, fps, loop, replace: bool) -> void:
+	var appending = sf.has_animation(anim) and not replace
+	if not sf.has_animation(anim):
+		sf.add_animation(anim)
+	elif replace:
+		sf.clear(anim)
+	if fps != null or not appending:
+		sf.set_animation_speed(anim, float(fps) if fps != null else 10.0)
+	if loop != null or not appending:
+		sf.set_animation_loop(anim, bool(loop) if loop != null else true)
+	for t in textures:
+		sf.add_frame(anim, t)
+
+
+func _anim_summary(sf: SpriteFrames, anim: String) -> Dictionary:
+	return {"frames": sf.get_frame_count(anim), "fps": sf.get_animation_speed(anim), "loop": sf.get_animation_loop(anim),
+		"animations": Array(sf.get_animation_names())}
+
+
+func _is_file_resource(r: Resource) -> bool:
+	return r != null and r.resource_path.begins_with("res://") and not r.resource_path.contains("::")
+
+
+## Undo/redo helper: make `target` hold exactly the animations of `src` (and save it if it is a file).
+func copy_frames(target: SpriteFrames, src: SpriteFrames) -> void:
+	for a in target.get_animation_names():
+		if not src.has_animation(a):
+			target.remove_animation(a)
+	for a in src.get_animation_names():
+		if target.has_animation(a):
+			target.clear(a)
+		else:
+			target.add_animation(a)
+		target.set_animation_speed(a, src.get_animation_speed(a))
+		target.set_animation_loop(a, src.get_animation_loop(a))
+		for i in src.get_frame_count(a):
+			target.add_frame(a, src.get_frame_texture(a, i), src.get_frame_duration(a, i))
+	if _is_file_resource(target):
+		ResourceSaver.save(target)
+
+
+func add_sprite_animation(p: Dictionary):
+	var has_node = p.has("node_path") and str(p.node_path) != ""
+	var has_file = p.has("resource_path") and str(p.resource_path) != ""
+	if not has_node and not has_file:
+		return err("Pass node_path (an AnimatedSprite2D/3D) or resource_path (a SpriteFrames .tres).", "", null, "MISSING_ARGUMENT")
+	var anim = str(p.get("animation", "default")).strip_edges()
+	if anim == "":
+		return err("animation can't be empty.", "", null, "INVALID_ARGUMENT")
+	var target = null
+	if has_node:
+		target = node(p.node_path, "AnimatedSprite2D|AnimatedSprite3D")
+		if u.is_error(target): return target
+	var src = _sprite_textures(p)
+	if u.is_error(src): return src
+	var fps = p.get("fps")
+	var loop = p.get("loop")
+	var replace = bool(p.get("replace", true))
+	var out = {"animation": anim, "frames_added": src.textures.size(), "frame_size": src.frame_size}
+	if src.has("grid"):
+		out["grid"] = src.grid
+		out["cells"] = src.cells
+
+	if not has_node:
+		var path = res_path(p, "resource_path")
+		if path.get_extension() == "":
+			path += ".tres"
+		var sf = null
+		if FileAccess.file_exists(path):
+			sf = load(path)
+			if not sf is SpriteFrames:
+				return err("%s is a %s, not SpriteFrames." % [path, sf.get_class() if sf else "?"], "Pick another path.", null, "INVALID_TYPE")
+		else:
+			sf = SpriteFrames.new()
+			sf.remove_animation("default")
+		_fill_frames(sf, anim, src.textures, fps, loop, replace)
+		u.ensure_dir_for(path)
+		var se = ResourceSaver.save(sf, path)
+		if se != OK:
+			return err("Save failed (error %d)." % se)
+		u.update_file(path)
+		out.merge(_anim_summary(sf, anim))
+		out["resource"] = path
+		out["note"] = "Assign it with set_node_property {\"property\":\"sprite_frames\",\"value\":\"%s\"}." % path
+		return out
+
+	var old = target.sprite_frames
+	var external = _is_file_resource(old)
+	var sf2 = null
+	var before = null
+	if external:
+		before = old.duplicate(true)
+		sf2 = old
+	elif old:
+		sf2 = old.duplicate(true)
+	else:
+		sf2 = SpriteFrames.new()
+		sf2.remove_animation("default") # an empty "default" would just be clutter
+	_fill_frames(sf2, anim, src.textures, fps, loop, replace)
+	var autoplay = bool(p.get("autoplay", false))
+	u.begin("Add sprite animation '%s' to %s" % [anim, target.name])
+	if external:
+		# Edited in place: snapshot pattern (like commit_anim), the helper also saves the .tres.
+		u.ur().add_do_method(self, "copy_frames", sf2, sf2.duplicate(true))
+		u.ur().add_undo_method(self, "copy_frames", sf2, before)
+	else:
+		u.ur().add_do_property(target, "sprite_frames", sf2)
+		u.ur().add_undo_property(target, "sprite_frames", old)
+		u.ur().add_do_reference(sf2)
+	# Keep the node pointing at an existing animation; optionally autoplay the new one.
+	if autoplay or not sf2.has_animation(target.animation):
+		u.ur().add_do_property(target, "animation", anim)
+		u.ur().add_undo_property(target, "animation", target.animation)
+	if autoplay:
+		u.ur().add_do_property(target, "autoplay", anim)
+		u.ur().add_undo_property(target, "autoplay", target.autoplay)
+	u.commit()
+	out["node"] = u.rel(target)
+	out["sprite_frames"] = old.resource_path if external else "embedded in the scene"
+	out.merge(_anim_summary(sf2, anim))
+	if autoplay:
+		out["autoplay"] = anim
+	return out
