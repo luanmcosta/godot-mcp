@@ -1,6 +1,8 @@
 @tool
 extends "res://addons/godot_mcp/handlers/base_handler.gd"
 
+const Capture = preload("res://addons/godot_mcp/core/capture.gd")
+
 var current_screen = "2D"
 
 
@@ -9,6 +11,8 @@ func get_commands() -> Dictionary:
 		plugin.main_screen_changed.connect(_on_screen)
 	return {
 		"editor_screenshot": editor_screenshot,
+		"screenshot_camera": screenshot_camera,
+		"screenshot_node": screenshot_node,
 		"get_editor_errors": get_editor_errors,
 		"clear_editor_output": clear_editor_output,
 		"execute_editor_script": execute_editor_script,
@@ -24,25 +28,35 @@ func _on_screen(name: String) -> void:
 	current_screen = name
 
 
+func _editor_viewport(which: String):
+	match which:
+		"2d":
+			return EditorInterface.get_editor_viewport_2d()
+		"3d":
+			return EditorInterface.get_editor_viewport_3d(0)
+	return EditorInterface.get_base_control().get_viewport()
+
+
 func capture_editor_image(which: String):
+	var vp = _editor_viewport(which)
+	if vp == null:
+		return null
+	# A 2D/3D viewport is collapsed (2x2) while its main screen is hidden: show it for the capture, then switch back.
+	var restore = ""
+	if which in ["2d", "3d"] and vp is SubViewport and min(vp.size.x, vp.size.y) < 16:
+		restore = current_screen
+		EditorInterface.set_main_screen_editor(which.to_upper())
+		for i in 3:
+			await plugin.get_tree().process_frame
 	# The editor only redraws on demand (low-processor mode): request a redraw and wait a couple of frames.
 	EditorInterface.get_base_control().queue_redraw()
 	await plugin.get_tree().process_frame
 	await plugin.get_tree().process_frame
-	var vp = null
-	match which:
-		"2d":
-			vp = EditorInterface.get_editor_viewport_2d()
-		"3d":
-			vp = EditorInterface.get_editor_viewport_3d(0)
-		_:
-			vp = EditorInterface.get_base_control().get_viewport()
-	if vp == null:
-		return null
 	var tex = vp.get_texture()
-	if tex == null:
-		return null
-	return tex.get_image()
+	var img = tex.get_image() if tex else null
+	if restore != "" and restore != which.to_upper():
+		EditorInterface.set_main_screen_editor(restore)
+	return img
 
 
 func editor_screenshot(p: Dictionary):
@@ -55,6 +69,57 @@ func editor_screenshot(p: Dictionary):
 	var w = img.get_width()
 	var h = img.get_height()
 	return {"viewport": which, "width": w, "height": h, "image_base64": u.image_to_base64(img, int(p.get("max_width", 1280)))}
+
+
+func _no_rendering():
+	return err("The editor runs headless; nothing is rendered.", "Run the editor with a window to capture screenshots.", null, "NO_RENDERING")
+
+
+func screenshot_camera(p: Dictionary):
+	var e = need(p, ["node_path"])
+	if e: return e
+	var t = str(p.get("target", "auto"))
+	if t == "runtime" or (t == "auto" and server.is_runtime_connected()):
+		return await rt("camera_shot", p, 20000)
+	if DisplayServer.get_name() == "headless":
+		return _no_rendering()
+	var cam = node(p.node_path, "Camera2D|Camera3D")
+	if u.is_error(cam): return cam
+	var def = Capture.project_viewport_size()
+	var size = Capture.clamp_size(Vector2i(int(p.get("width", def.x)), int(p.get("height", def.y))))
+	var img = await Capture.render_camera(plugin, cam, size, EditorInterface.get_base_control())
+	if img == null or img.is_empty():
+		return err("Could not render camera '%s'." % p.node_path, "Make sure the camera is inside the edited scene and the editor window is not minimized.")
+	return {"target": "editor", "camera": u.rel(cam), "type": cam.get_class(), "width": size.x, "height": size.y,
+		"image_base64": u.image_to_base64(img, int(p.get("max_width", 1280)))}
+
+
+func screenshot_node(p: Dictionary):
+	var e = need(p, ["node_path"])
+	if e: return e
+	if DisplayServer.get_name() == "headless":
+		return _no_rendering()
+	var n = node(p.node_path, "Node2D|Control|Node3D")
+	if u.is_error(n): return n
+	var size_param = p.get("size", 512)
+	if typeof(size_param) != TYPE_INT and typeof(size_param) != TYPE_FLOAT:
+		size_param = u.parse_value(size_param, TYPE_VECTOR2)
+		if not size_param is Vector2:
+			return err("Invalid size '%s'." % str(p.size), "Pass a number (longest side) or \"Vector2(w, h)\" / [w, h].", null, "INVALID_ARGUMENT")
+	var bg = str(p.get("background", "transparent")).strip_edges()
+	var color = null
+	if bg != "" and bg.to_lower() != "transparent":
+		color = u.parse_value(bg, TYPE_COLOR)
+		if not color is Color:
+			return err("Invalid background '%s'." % bg, "Use \"transparent\" or a color like \"#202020\", \"black\", \"Color(0,0,0,1)\".", null, "INVALID_ARGUMENT")
+	var r = await Capture.render_node(plugin, n, size_param, max(0, int(p.get("padding", 16))), EditorInterface.get_base_control())
+	if r == null or r.image == null or r.image.is_empty():
+		return err("Could not render '%s'." % p.node_path, "Make sure the editor window is not minimized.")
+	var img = r.image
+	if color != null:
+		img = Capture.over_color(img, color)
+	return {"node": u.rel(n), "type": n.get_class(), "width": r.size.x, "height": r.size.y, "bounds": r.bounds,
+		"background": bg if color == null else color, "image_base64": u.image_to_base64(img, 0)}
 
 
 func get_editor_errors(p: Dictionary):

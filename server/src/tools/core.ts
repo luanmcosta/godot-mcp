@@ -157,11 +157,24 @@ export const coreTools: ToolDef[] = [
   }, ["query"], { lite: true, ro: true }),
   script("list_scripts", "List scripts with class_name, extends, and which nodes in the open scene use them.", { path: s.str('Folder. Default "res://".') }, [], { lite: true, ro: true }),
 
-  // ---------------- Editor (9) ----------------
+  // ---------------- Editor (11) ----------------
   editor("editor_screenshot", "Capture the editor (whole window, 2D viewport or 3D viewport) as PNG.", {
     viewport: s.enum(["window", "2d", "3d"], 'Default "window".'),
     max_width: s.int("Downscale to this width. Default 1280."),
   }, [], { lite: true, ro: true }),
+  editor("screenshot_camera", "Render what a specific Camera2D/Camera3D sees as PNG, without making it current: in the editor (temporary SubViewport sharing the scene's world; CanvasLayer UI not included; 3D scenes without a WorldEnvironment show the editor's preview sky) or in the running game.", {
+    node_path: s.str('Camera node path: relative to the edited scene root in the editor, or to the current scene (or absolute /root/...) at runtime.'),
+    target: P.target,
+    width: s.int("Render width. Default: project viewport width (editor) or game viewport width (runtime)."),
+    height: s.int("Render height. Default: project viewport height / game viewport height."),
+    max_width: s.int("Downscale the PNG to this width. Default 1280."),
+  }, ["node_path"], { lite: true, ro: true }),
+  editor("screenshot_node", "Render one node of the edited scene (2D, Control or 3D, with its children) in isolation, auto-framed on its bounds. 3D gets a temporary camera and light. The copy has no scripts, so tool-script drawing is not included.", {
+    node_path: P.node,
+    size: s.val('Output size: a number = longest side in pixels (aspect follows the node), or "Vector2(w, h)" / [w, h]. Default 512.'),
+    background: s.str('"transparent" (default) or a color: "#202020", "black", "Color(0.1, 0.1, 0.1)".'),
+    padding: s.int("Margin around the node in pixels. Default 16."),
+  }, ["node_path"], { ro: true }),
   editor("get_editor_errors", "Get recent errors/warnings/prints captured from the editor and the running game.", {
     level: s.enum(["all", "error", "warning", "info"], 'Default "all".'),
     limit: s.int("Default 100."),

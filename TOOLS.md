@@ -41,6 +41,8 @@
 | Script | `search_scripts` | ✓ | ✓ |  | Search all scripts for text or regex; returns file, line and snippet. |
 | Script | `list_scripts` | ✓ | ✓ |  | List scripts with class_name, extends, and which nodes in the open scene use them. |
 | Editor | `editor_screenshot` | ✓ | ✓ |  | Capture the editor (whole window, 2D viewport or 3D viewport) as PNG. |
+| Editor | `screenshot_camera` | ✓ | ✓ |  | Render what a specific Camera2D/Camera3D sees as PNG, without making it current: in the editor (temporary SubViewport sharing the scene's world; CanvasLayer UI not included; 3D scenes without a WorldEnvironment show the editor's preview sky) or in the running game. |
+| Editor | `screenshot_node` |  | ✓ |  | Render one node of the edited scene (2D, Control or 3D, with its children) in isolation, auto-framed on its bounds. 3D gets a temporary camera and light. The copy has no scripts, so tool-script drawing is not included. |
 | Editor | `get_editor_errors` | ✓ | ✓ |  | Get recent errors/warnings/prints captured from the editor and the running game. |
 | Editor | `clear_editor_output` |  |  |  | Clear the captured log buffer. |
 | Editor | `execute_editor_script` | ✓ |  | ⚠ | Run GDScript code inside the editor. Code runs as the body of func run(editor, root) — 'return' a value to get it back. Escape hatch for anything not covered. |
@@ -150,6 +152,8 @@
 | Resource | `list_autoloads` |  | ✓ |  | List autoload singletons. |
 | Resource | `add_autoload` |  |  |  | Register a script/scene as an autoload singleton. |
 | Resource | `remove_autoload` |  |  | ⚠ | Unregister an autoload. |
+| Resource | `delete_resource` |  |  | ⚠ | Delete a project file with its .import/.uid sidecars (to the OS trash when available). Refuses if other files reference it (returns the list) unless force=true. Not undoable. |
+| Resource | `reimport_files` |  |  |  | Reimport specific imported assets (textures, audio, models, fonts) after changing their source or .import options, and wait until the import finishes. |
 | Batch/Refactor | `find_nodes_by_type` | ✓ | ✓ |  | Find nodes of a class (including subclasses) in the edited scene or across all scenes. |
 | Batch/Refactor | `find_nodes_by_script` |  | ✓ |  | Find nodes that use a script (or whose name matches a pattern) across scenes. |
 | Batch/Refactor | `batch_set_property` |  |  | ⚠ | Set a property on many nodes at once: by type/group/name pattern in the edited scene or across scene files (saves files). |

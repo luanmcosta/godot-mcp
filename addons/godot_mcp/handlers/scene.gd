@@ -86,7 +86,18 @@ func open_scene(p: Dictionary):
 	EditorInterface.open_scene_from_path(path)
 	await plugin.get_tree().process_frame
 	var r = u.root()
-	return {"opened": path, "root": str(r.name) if r else null, "root_type": r.get_class() if r else null}
+	if r == null or r.scene_file_path != path:
+		# The editor refuses to open scenes with broken dependencies (it shows a "Fix Dependencies" dialog instead).
+		var missing = []
+		for d in ResourceLoader.get_dependencies(path):
+			var dp = d.get_slice("::", 2) if d.contains("::") else d
+			if dp != "" and not ResourceLoader.exists(dp) and not FileAccess.file_exists(dp):
+				missing.append(dp)
+		if missing.size() > 0:
+			return err("Scene %s did not open: %d missing dependenc%s." % [path, missing.size(), "y" if missing.size() == 1 else "ies"],
+				"Restore the files, or point the scene to other files with replace_resource_references, then retry.", {"missing_dependencies": missing}, "OPEN_FAILED")
+		return err("Scene %s did not open." % path, "Check get_editor_errors for load errors.", null, "OPEN_FAILED")
+	return {"opened": path, "root": str(r.name), "root_type": r.get_class()}
 
 
 func save_scene(p: Dictionary):
@@ -138,6 +149,9 @@ func delete_scene(p: Dictionary):
 
 func play_scene(p: Dictionary):
 	var mode = str(p.get("mode", "current"))
+	# A game that is still running (or still closing) keeps its bridge open for a moment: wait for a new one.
+	var old_peer = server.runtime_peer
+	var fresh = func(): return server.is_runtime_connected() and server.runtime_peer != old_peer
 	match mode:
 		"main":
 			if str(ProjectSettings.get_setting("application/run/main_scene", "")) == "":
@@ -157,17 +171,22 @@ func play_scene(p: Dictionary):
 			EditorInterface.play_current_scene()
 	# wait for the runtime bridge (best effort)
 	var t0 = Time.get_ticks_msec()
-	while not server.is_runtime_connected() and Time.get_ticks_msec() - t0 < 8000:
+	while not fresh.call() and Time.get_ticks_msec() - t0 < 8000:
 		await plugin.get_tree().process_frame
 		if Time.get_ticks_msec() - t0 > 3000 and not EditorInterface.is_playing_scene():
 			return err("The game failed to launch.", "Check the Output/Debugger panel for errors (missing main scene, script errors, or no display available).", null, "LAUNCH_FAILED")
-	return {"playing": EditorInterface.is_playing_scene(), "mode": mode, "runtime_connected": server.is_runtime_connected(),
-		"note": "" if server.is_runtime_connected() else "Game launched but runtime bridge not connected yet; runtime_* tools will wait for it."}
+	var connected = fresh.call()
+	return {"playing": EditorInterface.is_playing_scene(), "mode": mode, "runtime_connected": connected,
+		"note": "" if connected else "Game launched but runtime bridge not connected yet; runtime_* tools will wait for it."}
 
 
 func stop_scene(_p: Dictionary):
 	var was = EditorInterface.is_playing_scene()
 	EditorInterface.stop_playing_scene()
+	# Wait for the game's bridge to drop, so a following play_scene/runtime_* call doesn't talk to the dying game.
+	var t0 = Time.get_ticks_msec()
+	while server.is_runtime_connected() and Time.get_ticks_msec() - t0 < 3000:
+		await plugin.get_tree().process_frame
 	return {"stopped": was}
 
 

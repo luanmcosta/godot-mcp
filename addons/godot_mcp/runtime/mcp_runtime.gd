@@ -5,6 +5,7 @@ extends Node
 ## It does nothing in release exports or when the editor isn't reachable.
 
 const Codec = preload("res://addons/godot_mcp/core/codec.gd")
+const Capture = preload("res://addons/godot_mcp/core/capture.gd")
 const BUFFER_SIZE := 64 * 1024 * 1024
 const MAX_LOGS := 1000
 
@@ -85,7 +86,7 @@ func _process(delta: float) -> void:
 
 func _send(d: Dictionary) -> void:
 	if ws and ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
-		ws.send_text(JSON.stringify(d))
+		ws.send_text(Codec.json_text(d))
 
 
 func _on_message(msg: Dictionary) -> void:
@@ -170,7 +171,7 @@ func _poll_log_file() -> void:
 
 
 func _add_log(level: String, message: String) -> void:
-	message = message.strip_edges()
+	message = Codec.strip_ansi(message).strip_edges()
 	if message == "" or message.begins_with("[Godot MCP]"):
 		return
 	_logs.append({"time": Time.get_unix_time_from_system(), "level": level, "message": message})
@@ -269,6 +270,7 @@ func _register() -> void:
 	_commands = {
 		"status": cmd_status, "tree": cmd_tree, "get_node": cmd_get_node, "set_property": cmd_set_property,
 		"call_method": cmd_call_method, "evaluate": cmd_evaluate, "screenshot": cmd_screenshot, "logs": cmd_logs,
+		"camera_shot": cmd_camera_shot,
 		"record_start": cmd_record_start, "record_stop": cmd_record_stop, "replay": cmd_replay,
 		"change_scene": cmd_change_scene, "find_ui": cmd_find_ui, "click_ui": cmd_click_ui, "type_text": cmd_type_text,
 		"wait_for": cmd_wait_for, "set_pause": cmd_set_pause, "set_time_scale": cmd_set_time_scale,
@@ -395,6 +397,26 @@ func cmd_screenshot(p: Dictionary):
 	if mw > 0 and img.get_width() > mw:
 		img.resize(mw, int(img.get_height() * float(mw) / img.get_width()), Image.INTERPOLATE_BILINEAR)
 	return {"width": size.x, "height": size.y, "image_base64": Marshalls.raw_to_base64(img.save_png_to_buffer())}
+
+
+func cmd_camera_shot(p: Dictionary):
+	if DisplayServer.get_name() == "headless":
+		return _err("The game runs headless; nothing is rendered.", "Run the game with a window to capture screenshots.", "NO_RENDERING")
+	var cam = _node_or_err(p.get("node_path", ""))
+	if Codec.is_error(cam):
+		return cam
+	if not (cam is Camera2D or cam is Camera3D):
+		return _err("Node '%s' is a %s, expected Camera2D or Camera3D." % [p.get("node_path"), cam.get_class()], "Use runtime_get_scene_tree to find the camera.", "WRONG_NODE_TYPE")
+	var vs := get_viewport().get_visible_rect().size
+	var size := Capture.clamp_size(Vector2i(int(p.get("width", vs.x)), int(p.get("height", vs.y))))
+	var img: Image = await Capture.render_camera(self, cam, size)
+	if img == null or img.is_empty():
+		return _err("Could not render the camera.", "The game window may be minimized.", "NO_RENDERING")
+	var mw := int(p.get("max_width", 1280))
+	if mw > 0 and img.get_width() > mw:
+		img.resize(mw, int(img.get_height() * float(mw) / img.get_width()), Image.INTERPOLATE_BILINEAR)
+	return {"target": "runtime", "camera": rel(cam), "type": cam.get_class(), "current": cam.is_current(),
+		"width": size.x, "height": size.y, "image_base64": Marshalls.raw_to_base64(img.save_png_to_buffer())}
 
 
 func cmd_logs(p: Dictionary):

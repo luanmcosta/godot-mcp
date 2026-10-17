@@ -2,6 +2,7 @@
 extends RefCounted
 ## Ring buffer of log entries from the editor (via Logger on Godot 4.5+) and from the running game.
 
+const Codec = preload("res://addons/godot_mcp/core/codec.gd")
 const MAX_ENTRIES := 2000
 
 var entries: Array = [] # {seq, time, level, message, source}
@@ -47,9 +48,13 @@ func is_capturing_editor() -> bool:
 
 
 func add(level: String, message: String, source: String = "editor") -> void:
+	message = Codec.strip_ansi(message).strip_edges()
+	# Headless editors print a progress bar ("[ 25% ] step | ...", "[ DONE ] step") for every task: noise that floods the buffer.
+	if message == "" or (level == "info" and (message.begins_with("[ DONE ]") or (message.begins_with("[") and message.contains("% ]")))):
+		return
 	_mutex.lock()
 	_seq += 1
-	entries.append({"seq": _seq, "time": Time.get_unix_time_from_system(), "level": level, "message": message.strip_edges(), "source": source})
+	entries.append({"seq": _seq, "time": Time.get_unix_time_from_system(), "level": level, "message": message, "source": source})
 	if entries.size() > MAX_ENTRIES:
 		entries = entries.slice(entries.size() - MAX_ENTRIES)
 	_mutex.unlock()

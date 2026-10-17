@@ -1,4 +1,4 @@
-// Tiny JSON-Schema DSL so 163 tool definitions stay readable.
+// Tiny JSON-Schema DSL so the ~170 tool definitions stay readable.
 
 export type Prop = Record<string, unknown>;
 

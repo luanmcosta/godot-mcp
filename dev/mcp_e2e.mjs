@@ -1,9 +1,9 @@
 // Full MCP-protocol test (node dev/mcp_e2e.mjs): spawns server/dist over stdio like Claude Code does. Editor must be running.
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 const require = createRequire(new URL("../server/package.json", import.meta.url));
-const { Client } = await import(require.resolve("@modelcontextprotocol/sdk/client/index.js"));
-const { StdioClientTransport } = await import(require.resolve("@modelcontextprotocol/sdk/client/stdio.js"));
+const { Client } = await import(pathToFileURL(require.resolve("@modelcontextprotocol/sdk/client/index.js")).href);
+const { StdioClientTransport } = await import(pathToFileURL(require.resolve("@modelcontextprotocol/sdk/client/stdio.js")).href);
 const WebSocket = require("ws");
 
 async function connect(env = {}) {

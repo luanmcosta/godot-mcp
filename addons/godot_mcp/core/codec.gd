@@ -35,6 +35,38 @@ static func is_error(v) -> bool:
 	return typeof(v) == TYPE_DICTIONARY and v.has("__error")
 
 
+# ================================================================ transport
+
+static var _ctrl_re: RegEx
+static var _ansi_re: RegEx
+
+
+## JSON.stringify leaves control characters other than \b \f \n \r \t unescaped (e.g. ESC from ANSI
+## colored log lines), which is invalid JSON for strict parsers like Node's JSON.parse.
+static func json_text(data) -> String:
+	var s := JSON.stringify(data)
+	if _ctrl_re == null:
+		_ctrl_re = RegEx.create_from_string("[\\x00-\\x1f]")
+	var matches := _ctrl_re.search_all(s)
+	if matches.is_empty():
+		return s
+	var out := PackedStringArray()
+	var last := 0
+	for m in matches:
+		out.append(s.substr(last, m.get_start() - last))
+		out.append("\\u%04x" % s.unicode_at(m.get_start()))
+		last = m.get_end()
+	out.append(s.substr(last))
+	return "".join(out)
+
+
+## Remove ANSI color/style escape sequences (Godot 4.5+ colors its progress output).
+static func strip_ansi(text: String) -> String:
+	if _ansi_re == null:
+		_ansi_re = RegEx.create_from_string("\\x1b\\[[0-9;?]*[ -/]*[@-~]")
+	return _ansi_re.sub(text, "", true)
+
+
 func script_for_class(class_name_or_path: String) -> Script:
 	if class_name_or_path.begins_with("res://") and ResourceLoader.exists(class_name_or_path):
 		return load(class_name_or_path) as Script
@@ -114,6 +146,8 @@ func _parse_string(s: String, t: int, class_hint: String, hint: int, hint_string
 		return NodePath(s)
 	if _ctor_re.search(st) != null:
 		var r = str_to_var(st)
+		if r == null and st.begins_with("Color"):
+			r = _color_ctor(st)
 		if r != null:
 			return _coerce(r, t)
 	if t == TYPE_COLOR or (t == TYPE_NIL and st.begins_with("#")):
@@ -169,6 +203,19 @@ func _parse_string(s: String, t: int, class_hint: String, hint: int, hint_string
 		if st == "null":
 			return null
 	return s
+
+
+## "Color(r, g, b)": str_to_var only accepts the 4-component form (it returns null for 3).
+func _color_ctor(st: String):
+	var parts := st.substr(st.find("(") + 1).trim_suffix(")").split(",")
+	if parts.size() != 3 and parts.size() != 4:
+		return null
+	var c := []
+	for part in parts:
+		if not part.strip_edges().is_valid_float():
+			return null
+		c.append(part.strip_edges().to_float())
+	return Color(c[0], c[1], c[2], c[3] if c.size() == 4 else 1.0)
 
 
 func _enum_value(name: String, hint_string: String):

@@ -3,7 +3,13 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { GodotCallError, GodotConnection } from "./connection.js";
-import { selectTools } from "./tools/index.js";
+import { ALL_TOOLS, selectTools } from "./tools/index.js";
+
+// `godot-mcp install <project>`: run the installer instead of the MCP server.
+if (process.argv[2] === "install") {
+  const { runInstall } = await import("./scripts/install.js");
+  process.exit(await runInstall(process.argv.slice(3)));
+}
 
 const PORT = Number(process.env.GODOT_MCP_PORT ?? 6505);
 const HOST = process.env.GODOT_MCP_HOST ?? "127.0.0.1";
@@ -55,7 +61,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
   const name = req.params.name;
   const def = byName.get(name);
   if (!def) {
-    return { isError: true, content: [{ type: "text", text: `Unknown tool '${name}'.${LITE ? " (Lite mode is on: set GODOT_MCP_LITE=0 for all 163 tools.)" : ""}` }] };
+    return { isError: true, content: [{ type: "text", text: `Unknown tool '${name}'.${LITE ? ` (Lite mode is on: set GODOT_MCP_LITE=0 for all ${ALL_TOOLS.length} tools.)` : ""}` }] };
   }
   const args = (req.params.arguments ?? {}) as Record<string, unknown>;
   const missing = def.required.filter((k) => args[k] === undefined || args[k] === null);

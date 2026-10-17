@@ -17,6 +17,8 @@
       "mcp__godot__search_scripts",
       "mcp__godot__list_scripts",
       "mcp__godot__editor_screenshot",
+      "mcp__godot__screenshot_camera",
+      "mcp__godot__screenshot_node",
       "mcp__godot__get_editor_errors",
       "mcp__godot__get_editor_state",
       "mcp__godot__get_input_map",

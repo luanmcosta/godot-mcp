@@ -349,6 +349,52 @@ func list_files(dir: String, exts: Array = [], recursive: bool = true, out: Arra
 	return out
 
 
+const TEXT_EXTS = ["tscn", "tres", "gd", "gdshader", "cfg", "godot", "cs", "gdshaderinc"]
+
+
+## Text files that can hold resource references (scenes, resources, scripts, shaders, project.godot).
+func text_files(root_path: String = "res://") -> Array:
+	var files = list_files(root_path, TEXT_EXTS)
+	if root_path == "res://" and not "res://project.godot" in files:
+		files.append("res://project.godot")
+	return files
+
+
+func uid_of(path: String) -> String:
+	var id = ResourceLoader.get_resource_uid(path)
+	return ResourceUID.id_to_text(id) if id != ResourceUID.INVALID_ID else ""
+
+
+## Reverse dependencies of `path`: files mentioning its path, its uid:// or (for scripts) its class_name.
+func find_references(path: String, root_path: String = "res://") -> Dictionary:
+	var uid = uid_of(path)
+	var cls = ""
+	if path.ends_with(".gd"):
+		var txt0 = read_text(path)
+		if txt0 != null:
+			for l in str(txt0).split("\n").slice(0, 20):
+				if l.begins_with("class_name "):
+					cls = l.substr(11).strip_edges().get_slice(" ", 0)
+	var cls_re = null
+	if cls != "":
+		cls_re = RegEx.create_from_string("\\b%s\\b" % cls)
+	var refs = []
+	for f in text_files(root_path):
+		if f == path:
+			continue
+		var t = read_text(f)
+		if t == null:
+			continue
+		var s = str(t)
+		var how = []
+		if s.contains(path): how.append("path")
+		if uid != "" and s.contains(uid): how.append("uid")
+		if cls_re and f.get_extension() in ["gd", "cs"] and cls_re.search(s): how.append("class_name")
+		if how.size() > 0:
+			refs.append({"file": f, "via": how})
+	return {"path": path, "uid": uid, "class_name": cls, "referenced_by": refs, "count": refs.size()}
+
+
 func rescan() -> void:
 	var fs := EditorInterface.get_resource_filesystem()
 	if fs and not fs.is_scanning():

@@ -5,6 +5,7 @@ extends Node
 
 signal status_changed(text: String, color: Color)
 
+const Codec = preload("res://addons/godot_mcp/core/codec.gd")
 const BUFFER_SIZE := 64 * 1024 * 1024
 const HANDSHAKE_TIMEOUT_MS := 5000
 
@@ -87,7 +88,7 @@ func _set_status(t: String, c: Color) -> void:
 
 func _send(ws: WebSocketPeer, data: Dictionary) -> void:
 	if ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
-		ws.send_text(JSON.stringify(data))
+		ws.send_text(Codec.json_text(data))
 
 
 func _on_packet(p: Dictionary, text: String) -> void:

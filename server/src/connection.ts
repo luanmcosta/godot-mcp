@@ -168,7 +168,7 @@ export class GodotConnection {
       throw new GodotCallError({
         code: "NOT_CONNECTED",
         message: `Godot editor is not connected (${this.url}).`,
-        suggestion: "Open your project in Godot 4.4+ and enable the plugin in Project Settings > Plugins > Godot MCP. Check that port 6505 is free (or set GODOT_MCP_PORT to match the plugin setting godot_mcp/port).",
+        suggestion: "Open your project in Godot 4.7+ and enable the plugin in Project Settings > Plugins > Godot MCP. Check that port 6505 is free (or set GODOT_MCP_PORT to match the plugin setting godot_mcp/port).",
       });
     }
     const id = this.nextId++;

@@ -1,9 +1,6 @@
 @tool
 extends "res://addons/godot_mcp/handlers/base_handler.gd"
 
-const TEXT_EXTS = ["tscn", "tres", "gd", "gdshader", "cfg", "godot", "cs", "gdshaderinc"]
-
-
 func get_commands() -> Dictionary:
 	return {
 		"find_nodes_by_type": find_nodes_by_type,
@@ -191,25 +188,13 @@ func batch_set_property(p: Dictionary):
 	return {"count": total, "scenes": report, "dry_run": dry}
 
 
-func _text_files(root_path: String) -> Array:
-	var files = u.list_files(root_path, TEXT_EXTS)
-	if root_path == "res://" and not "res://project.godot" in files:
-		files.append("res://project.godot")
-	return files
-
-
-func _uid_of(path: String) -> String:
-	var id = ResourceLoader.get_resource_uid(path)
-	return ResourceUID.id_to_text(id) if id != ResourceUID.INVALID_ID else ""
-
-
 func _rewrite_refs(old_path: String, new_path: String, root_path: String, dry: bool) -> Dictionary:
-	var new_uid = _uid_of(new_path)
-	var old_uid = _uid_of(old_path)
+	var new_uid = u.uid_of(new_path)
+	var old_uid = u.uid_of(old_path)
 	var changed = {}
 	var uid_re = RegEx.new()
 	uid_re.compile("uid=\"uid://[a-z0-9]+\"")
-	for f in _text_files(root_path):
+	for f in u.text_files(root_path):
 		var txt = u.read_text(f)
 		if txt == null:
 			continue
@@ -301,34 +286,8 @@ func get_dependencies(p: Dictionary):
 
 
 func find_references(p: Dictionary):
-	var path = res_path(p)
-	var uid = _uid_of(path)
 	var root_path = res_path(p, "search_path") if p.has("search_path") else "res://"
-	var cls = ""
-	if path.ends_with(".gd"):
-		var txt0 = u.read_text(path)
-		if txt0 != null:
-			for l in str(txt0).split("\n").slice(0, 20):
-				if l.begins_with("class_name "):
-					cls = l.substr(11).strip_edges().get_slice(" ", 0)
-	var refs = []
-	for f in _text_files(root_path):
-		if f == path:
-			continue
-		var t = u.read_text(f)
-		if t == null:
-			continue
-		var s = str(t)
-		var how = []
-		if s.contains(path): how.append("path")
-		if uid != "" and s.contains(uid): how.append("uid")
-		if cls != "" and f.get_extension() in ["gd", "cs"]:
-			var re = RegEx.new()
-			re.compile("\\b%s\\b" % cls)
-			if re.search(s): how.append("class_name")
-		if how.size() > 0:
-			refs.append({"file": f, "via": how})
-	return {"path": path, "uid": uid, "class_name": cls, "referenced_by": refs, "count": refs.size()}
+	return u.find_references(res_path(p), root_path)
 
 
 func move_file(p: Dictionary):

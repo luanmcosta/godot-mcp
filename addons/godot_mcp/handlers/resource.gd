@@ -10,6 +10,8 @@ func get_commands() -> Dictionary:
 		"list_autoloads": list_autoloads,
 		"add_autoload": add_autoload,
 		"remove_autoload": remove_autoload,
+		"delete_resource": delete_resource,
+		"reimport_files": reimport_files,
 	}
 
 
@@ -129,3 +131,101 @@ func remove_autoload(p: Dictionary):
 		return err("MCPRuntime is required by the MCP runtime tools.", "Disable the plugin instead if you want to remove it.")
 	plugin.remove_autoload_singleton(name)
 	return {"removed": name}
+
+
+const PROTECTED_PREFIXES = ["res://addons/godot_mcp/", "res://.godot/"]
+
+
+func delete_resource(p: Dictionary):
+	var e = need(p, ["path"])
+	if e: return e
+	var path = res_path(p)
+	if DirAccess.dir_exists_absolute(path):
+		return err("%s is a folder." % path, "delete_resource deletes single files; pass a file path.", null, "INVALID_ARGUMENT")
+	if not FileAccess.file_exists(path):
+		return err("File not found: %s" % path, "Use search_files to locate it.", null, "NOT_FOUND")
+	if path == "res://project.godot" or PROTECTED_PREFIXES.any(func(pre): return path.begins_with(pre)):
+		return err("%s is protected." % path, "project.godot, .godot/ and the MCP addon can't be deleted with this tool.", null, "PROTECTED")
+	var refs = u.find_references(path)
+	var force = bool(p.get("force", false))
+	if refs.count > 0 and not force:
+		return err("%s is referenced by %d file(s)." % [path, refs.count],
+			"Fix those references first (replace_resource_references, or move_file to rename), or pass force=true to delete anyway.",
+			{"referenced_by": refs.referenced_by}, "HAS_REFERENCES")
+	if path in Array(EditorInterface.get_open_scenes()):
+		var r = u.root()
+		if r == null or r.scene_file_path != path:
+			return err("%s is open in another editor tab." % path, "Switch to it with open_scene and retry (it will be closed), or close the tab.", null, "IN_USE")
+		EditorInterface.close_scene()
+	var removed = []
+	var trashed = true
+	for f in [path, path + ".import", path + ".uid"]:
+		if not FileAccess.file_exists(f):
+			continue
+		# Prefer the OS trash (recoverable); fall back to a hard delete where there is none (e.g. headless CI).
+		if OS.move_to_trash(ProjectSettings.globalize_path(f)) != OK:
+			trashed = false
+			if DirAccess.remove_absolute(f) != OK:
+				return err("Could not delete %s." % f, "Check file permissions.", {"deleted_so_far": removed})
+		removed.append(f)
+	u.update_file(path)
+	u.rescan()
+	var out = {"deleted": path, "files": removed, "moved_to_trash": trashed}
+	if refs.count > 0:
+		out["warning"] = "Deleted with force=true: these files still reference it and may now be broken."
+		out["referenced_by"] = refs.referenced_by
+	return out
+
+
+func _fs_busy(fs) -> bool:
+	return fs.is_scanning() or (fs.has_method("is_importing") and fs.is_importing())
+
+
+func _wait_fs_idle(fs, limit_ms: int) -> bool:
+	var t0 = Time.get_ticks_msec()
+	while _fs_busy(fs):
+		if Time.get_ticks_msec() - t0 > limit_ms:
+			return false
+		await plugin.get_tree().process_frame
+	return true
+
+
+func reimport_files(p: Dictionary):
+	var e = need(p, ["paths"])
+	if e: return e
+	var list = p.paths
+	if typeof(list) == TYPE_STRING:
+		list = [list]
+	if typeof(list) != TYPE_ARRAY:
+		return err("paths must be an array of res:// paths.", "", null, "INVALID_ARGUMENT")
+	var valid = []
+	var skipped = []
+	for raw in list:
+		var path = res_path({"path": raw})
+		if not FileAccess.file_exists(path):
+			skipped.append({"path": path, "reason": "not found"})
+		elif not FileAccess.file_exists(path + ".import"):
+			skipped.append({"path": path, "reason": "not an imported asset (no .import file)"})
+		elif not path in valid:
+			valid.append(path)
+	if valid.is_empty():
+		return err("Nothing to reimport.", "Pass imported assets (textures, audio, 3D models, fonts...) that have a .import file next to them.", {"skipped": skipped}, "NOT_FOUND")
+	var fs = EditorInterface.get_resource_filesystem()
+	var t0 = Time.get_ticks_msec()
+	var idle = await _wait_fs_idle(fs, 120000)
+	if not idle:
+		return err("The editor is still scanning/importing after 2 min.", "Retry when the import finishes.", null, "BUSY")
+	var mark = logs.mark()
+	# One file per frame: reimport_files() blocks while it imports, so small batches keep the
+	# WebSocket (and the server's heartbeat) alive during long reimports.
+	for path in valid:
+		fs.reimport_files(PackedStringArray([path]))
+		await plugin.get_tree().process_frame
+	await _wait_fs_idle(fs, 120000)
+	var failed = valid.filter(func(f): return not ResourceLoader.exists(f))
+	var out = {"reimported": valid, "count": valid.size(), "ms": Time.get_ticks_msec() - t0}
+	if skipped.size() > 0: out["skipped"] = skipped
+	if failed.size() > 0: out["failed"] = failed
+	var errs = logs.errors_since(mark)
+	if errs.size() > 0: out["errors"] = errs
+	return out

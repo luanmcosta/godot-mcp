@@ -284,7 +284,7 @@ export const contentTools: ToolDef[] = [
     node_path: s.str("Node with a ShaderMaterial."), shader_path: s.str("Or a shader file."),
   }, [], { ro: true }),
 
-  // ---------------- Resource (6) ----------------
+  // ---------------- Resource (8) ----------------
   res("read_resource", "Read any resource (.tres/.res/.tscn sub-resources/imported files) as properties.", {
     path: P.resPath, include_defaults: s.bool("Default false."),
   }, ["path"], { lite: true, ro: true }),
@@ -296,4 +296,11 @@ export const contentTools: ToolDef[] = [
   res("list_autoloads", "List autoload singletons.", {}, [], { ro: true }),
   res("add_autoload", "Register a script/scene as an autoload singleton.", { name: s.str("Singleton name."), path: P.resPath }, ["name", "path"]),
   res("remove_autoload", "Unregister an autoload.", { name: s.str("Singleton name.") }, ["name"], { destructive: true }),
+  res("delete_resource", "Delete a project file with its .import/.uid sidecars (to the OS trash when available). Refuses if other files reference it (returns the list) unless force=true. Not undoable.", {
+    path: P.resPath,
+    force: s.bool("Delete even if other files reference it. Default false."),
+  }, ["path"], { destructive: true }),
+  res("reimport_files", "Reimport specific imported assets (textures, audio, models, fonts) after changing their source or .import options, and wait until the import finishes.", {
+    paths: s.arr('Files to reimport, e.g. ["res://art/player.png"]. Files without a .import sidecar are skipped.', { type: "string" }),
+  }, ["paths"], { timeoutMs: 600000 }),
 ];

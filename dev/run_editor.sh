@@ -14,9 +14,18 @@ if [ ! -f "$PROJ/project.godot" ]; then
   cp "$DEV/template/project.godot" "$PROJ/project.godot"
   cp "$DEV/template/main.tscn" "$PROJ/scenes/main.tscn"
 fi
-# link (or copy on systems without symlinks) the addon under test
+# link the addon under test. On Windows (Git Bash/MSYS) `ln -s` silently copies, so use a directory junction;
+# a stale plain copy left by an older run is replaced (never rm -rf a link: it would delete the real addon).
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WIN=1 ;; *) WIN=0 ;; esac
+if [ -e "$PROJ/addons/godot_mcp" ] && [ ! -L "$PROJ/addons/godot_mcp" ] && [ "$WIN" = 1 ]; then
+  rm -rf "$PROJ/addons/godot_mcp"
+fi
 if [ ! -e "$PROJ/addons/godot_mcp" ]; then
-  ln -s "$ROOT/addons/godot_mcp" "$PROJ/addons/godot_mcp" 2>/dev/null || cp -r "$ROOT/addons/godot_mcp" "$PROJ/addons/"
+  if [ "$WIN" = 1 ]; then
+    powershell.exe -NoProfile -Command "New-Item -ItemType Junction -Path '$(cygpath -w "$PROJ/addons/godot_mcp")' -Target '$(cygpath -w "$ROOT/addons/godot_mcp")'" > /dev/null
+  else
+    ln -s "$ROOT/addons/godot_mcp" "$PROJ/addons/godot_mcp" 2>/dev/null || cp -r "$ROOT/addons/godot_mcp" "$PROJ/addons/"
+  fi
 fi
 ARGS=(--editor --path "$PROJ" res://scenes/main.tscn)
 if [ "${1:-}" = "gui" ]; then ARGS=(--rendering-driver opengl3 "${ARGS[@]}"); else ARGS=(--headless "${ARGS[@]}"); fi

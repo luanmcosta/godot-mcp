@@ -1,6 +1,6 @@
 # CLAUDE.md — Godot MCP maintenance guide
 
-MCP server (Node/TypeScript) + Godot 4.4+ editor plugin (GDScript) exposing **163 tools in 23 categories**, plus a runtime autoload that lets tools drive the running game.
+MCP server (Node/TypeScript) + Godot 4.7+ editor plugin (GDScript) exposing **167 tools in 23 categories** (77 in Lite), plus a runtime autoload that lets tools drive the running game. Running log of fixes/improvements/suggestions: `docs/DEVLOG.md`.
 
 ```
 AI client ──stdio/MCP──> server/ (Node) ──WebSocket :6505──> addons/godot_mcp/ (editor) ──relay──> runtime/mcp_runtime.gd (game)
@@ -15,9 +15,11 @@ AI client ──stdio/MCP──> server/ (Node) ──WebSocket :6505──> add
 | `server/src/connection.ts` | WebSocket client: reconnect (1s→60s backoff), heartbeat (10s ping, 25s dead), per-call timeout. |
 | `server/src/index.ts` | MCP stdio server; maps results (`image_base64` → image content) and errors (`code/message/suggestion/details`). |
 | `server/src/scripts/gen-presets.ts` | Generates `presets/*.json` and `TOOLS.md` on `npm run build`. |
+| `server/src/scripts/install.ts` | Installer: `node dist/index.js install <project>` (also `npm run setup -- <project>`, or `godot-mcp install` via the bin). Copies the addon, edits `project.godot` line by line, merges client JSON configs/presets. Stdlib only. |
 | `addons/godot_mcp/plugin.gd` | Loads every handler in `HANDLERS`, merges `get_commands()`, starts the server, adds `MCPRuntime` autoload. |
 | `addons/godot_mcp/core/mcp_server.gd` | TCP+WebSocket server, request dispatch, **runtime relay** (`runtime_call`). |
-| `addons/godot_mcp/core/codec.gd` | Smart type parsing + JSON serialization. **No editor APIs** (also loaded by the game). |
+| `addons/godot_mcp/core/codec.gd` | Smart type parsing + JSON serialization (`json_text()` = wire format). **No editor APIs** (also loaded by the game). |
+| `addons/godot_mcp/core/capture.gd` | Off-screen rendering in a temporary SubViewport (camera view, isolated node, bounds). **No editor APIs** (used by `screenshot_camera` on both sides). |
 | `addons/godot_mcp/core/utils.gd` | Extends codec: node lookup, UndoRedo helpers, file helpers, layer bits. Editor-only. |
 | `addons/godot_mcp/handlers/<category>.gd` | One file per category; implements the tools. |
 | `addons/godot_mcp/runtime/mcp_runtime.gd` | Autoload inside the game: input simulation, recording, UI automation, profiling. Its commands have short names (`key`, `click_ui`, `perf`…). |
@@ -26,13 +28,14 @@ AI client ──stdio/MCP──> server/ (Node) ──WebSocket :6505──> add
 
 ## Adding or changing a tool (checklist)
 
-1. **Definition** — add to the right `server/src/tools/*.ts` with `category(...)`. Name in `snake_case`, params documented. Set `ro: true` if read-only, `destructive: true` if it deletes/overwrites/runs code, `lite: true` only if it belongs in the 76-tool core set, `timeoutMs` if it can take > 30s.
+1. **Definition** — add to the right `server/src/tools/*.ts` with `category(...)`. Name in `snake_case`, params documented. Set `ro: true` if read-only, `destructive: true` if it deletes/overwrites/runs code, `lite: true` only if it belongs in the 77-tool core set, `timeoutMs` if it can take > 30s.
 2. **Implementation** — in `addons/godot_mcp/handlers/<category>.gd`: add `"tool_name": tool_name` to `get_commands()` and write `func tool_name(p: Dictionary):` returning a Dictionary (or `err(...)`).
    - Runtime-side behaviour: add a `cmd_*` in `runtime/mcp_runtime.gd`, register it in `_register()`, and forward from the editor handler with `await rt("short_name", p, timeout_ms)`.
 3. **Build** — `cd server && npm run build` (regenerates `TOOLS.md` and `presets/`).
 4. **Verify names match** — `node dev/check_registry.mjs` (editor must be open). Must print `missing in Godot: []  extra in Godot: []`.
 5. **Test** — call it via `node dev/wsclient.mjs '[["tool_name",{...}]]'`, then check `grep "SCRIPT ERROR" dev/.logs/editor.log` is empty.
-6. If the count changes, update the numbers in `README.md` (163 / 76 / per-category table) and here.
+6. If the count changes, update the numbers in `README.md` (167 / 77 / per-category table, preset counts), `plugin.cfg`, `.claude/commands/test-godot.md` and here.
+7. Log what you changed (and any improvement you spotted but didn't do) in `docs/DEVLOG.md`.
 
 ## Handler conventions
 
@@ -51,9 +54,14 @@ AI client ──stdio/MCP──> server/ (Node) ──WebSocket :6505──> add
 ## GDScript gotchas (learned the hard way — keep these)
 
 - **Do not use `:=` in handlers** when the right side comes from `u.*`, `p.*`, untyped arrays or other Variants → "Cannot infer the type" parse error that silently disables the whole handler file. Use `var x = ...`. (`:=` is fine in core/runtime with typed expressions.)
-- **Target Godot 4.4.** Anything newer must be guarded: `if EditorInterface.has_method("close_scene"): EditorInterface.call("close_scene")`. Known 4.5-only: `Logger`/`OS.add_logger`, `EditorInterface.close_scene`.
+- **Target Godot 4.7** (tested on 4.7.2). Anything newer must be guarded: `if EditorInterface.has_method("x"): EditorInterface.call("x")`. Older code still carries 4.4 fallbacks (`Logger` guard in `log_capture.gd`, `_check_only` in `script.gd`, log-file tail in the runtime); they are harmless, see DEVLOG before removing.
+- **Wire format:** always send with `Codec.json_text()`, never `JSON.stringify` directly — Godot leaves control chars (e.g. ANSI `ESC` in 4.5+ log lines) unescaped and Node's `JSON.parse` rejects the whole message.
+- `str_to_var("Color(1,0,0)")` returns **null** (only the 4-component form parses); the codec handles 3 components in `_color_ctor`. Test smart parsing with real values, failures can be silent (it used to return black).
+- Off-screen rendering (`capture.gd`): set `canvas_transform` only after the SubViewport is in the tree; copies made with `duplicate()` live outside the edited scene, so their `Camera2D/3D` become current (disable them) and Controls get the editor's auto-translation (`auto_translate_mode = DISABLED` on the viewport).
+- The 2D/3D editor viewports are collapsed to 2×2 while their main screen is hidden; `capture_editor_image` switches screens temporarily.
+- The editor won't open a scene with missing dependencies (GUI shows "Fix Dependencies"); `open_scene` reports `OPEN_FAILED` with the list.
 - `AnimationNodeBlendTree.can_connect_node` is **not exposed** to scripts; validate manually.
-- State machines/blend trees have no public node list in 4.4 — read property names (`states/<name>/node`, `nodes/<name>/node`) like `_names()` does.
+- State machines/blend trees have no public node list — read property names (`states/<name>/node`, `nodes/<name>/node`) like `_names()` does.
 - Every handler/core script needs `@tool` (non-tool scripts become placeholders in the editor and their methods don't run). Same for user test files.
 - `core/codec.gd` and `runtime/` must never reference `EditorInterface` or other editor classes: the game process doesn't have them.
 - `Expression` can't see singletons/autoloads unless passed as inputs — runtime uses `_expr_env()`.
@@ -64,14 +72,16 @@ AI client ──stdio/MCP──> server/ (Node) ──WebSocket :6505──> add
 
 ## Testing
 
-Requirements: Node 18+, a Godot 4.4+ binary (set `GODOT_BIN`), the server built.
+Requirements: Node 18+, a Godot 4.7+ binary (set `GODOT_BIN`), the server built.
+
+Windows (Git Bash): `GODOT_BIN` set as a *system* variable is not seen by sessions opened before it was set — pass it inline (`GODOT_BIN=/c/godot/Godot_v4.7.2-stable_win64.exe bash dev/run_editor.sh`). `run_editor.sh` links the addon with a directory junction (Git Bash `ln -s` silently copies). There is a real display, so `bash dev/run_editor.sh gui` / `bash dev/run_game.sh start gui` work without Xvfb.
 
 ```bash
 cd server && npm install && npm run build && cd ..
 export GODOT_BIN=/path/to/godot            # editor binary
 bash dev/run_editor.sh                     # creates dev/testproj (symlinks addons), starts headless editor on :6505
 node dev/wsclient.mjs '[["get_scene_tree",{}],["add_node",{"type":"Sprite2D","name":"S"}]]'
-node dev/check_registry.mjs                # server tool names == Godot commands (163)
+node dev/check_registry.mjs                # server tool names == Godot commands (167)
 node dev/mcp_e2e.mjs                       # real MCP protocol: tools/list, calls, lite mode, not-connected error
 bash dev/run_game.sh start                 # run the game headless so runtime_* tools work; `stop` to end
 bash dev/run_editor.sh stop
@@ -81,10 +91,11 @@ bash dev/run_editor.sh stop
 - Headless can't render: screenshots and real mouse hits need a window (on Linux: `Xvfb :99 &` then `DISPLAY=:99 ... --rendering-driver opengl3`, see `dev/run_editor.sh gui`).
 - After editing GDScript, restart the editor (`bash dev/run_editor.sh`) — handlers are loaded once in `_enter_tree`.
 - `dev/testproj/` is disposable; delete it to reset.
+- Installer: test on a throwaway project (`mkdir /tmp/p && printf 'config_version=5\n' > /tmp/p/project.godot`, then `node server/dist/index.js install /tmp/p ...`). For `--client windsurf|cline` override `HOME`/`USERPROFILE`/`APPDATA` so it doesn't write your real global configs.
 
 ## Release checklist
 
-1. `npm run build` → `npm run count` shows `Categories: 23  Total: 163  Lite: 76` (or the new numbers, documented).
+1. `npm run build` → `npm run count` shows `Categories: 23  Total: 167  Lite: 77` (or the new numbers, documented).
 2. `node dev/check_registry.mjs` clean; `node dev/mcp_e2e.mjs` passes; 0 `SCRIPT ERROR`.
 3. Bump `version` in `server/package.json`, `addons/godot_mcp/plugin.cfg` and the `version` sent in `connection.ts`/`index.ts`.
 4. Zip without `server/node_modules`, `server/dist`, `dev/testproj`, `dev/.logs`.
