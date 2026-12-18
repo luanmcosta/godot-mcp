@@ -1,4 +1,12 @@
-# Godot MCP — 172 MCP Tools for AI-Powered Godot Development
+# Godot MCP Server — 172 tools that let AI assistants build, run and debug Godot 4 games
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+![Godot 4.7+](https://img.shields.io/badge/Godot-4.7%2B-478cbf)
+![Node.js 18+](https://img.shields.io/badge/Node.js-18%2B-339933)
+![MCP](https://img.shields.io/badge/MCP-server-blueviolet)
+![No .NET required](https://img.shields.io/badge/.NET-not%20required-lightgrey)
+
+> An independent, community-made project. Not affiliated with or endorsed by the Godot Foundation (see [Trademark](#trademark)).
 
 Connect AI assistants (Claude Code, Cursor, Windsurf, Cline) directly to your **Godot 4** editor — and to the **running game** — via the Model Context Protocol.
 
@@ -239,6 +247,16 @@ presets/                         generated Claude Code permission presets
 config/                          example client configs
 ```
 
+## Contributing
+
+Issues and pull requests are welcome. To add or change a tool, follow the checklist in [`CLAUDE.md`](CLAUDE.md) (tool definition in `server/src/tools/`, handler in `addons/godot_mcp/handlers/`, then `npm run build` and `node dev/check_registry.mjs`). Changes are logged in [`docs/DEVLOG.md`](docs/DEVLOG.md).
+
+If this project saves you time, a ⭐ on the repository helps other Godot developers find it.
+
 ## License
 
-MIT
+[MIT](LICENSE) © 2026 Luan Mineu Costa and godot-mcp contributors.
+
+## Trademark
+
+Godot MCP Server is not affiliated with or endorsed by the Godot Foundation. The "Godot" name is used under the [Godot Trademark Policy](https://godot.foundation/policies-and-procedures/trademark-policy), only to describe that this tool is made for the Godot Engine. This project does not use the Godot logo.

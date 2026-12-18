@@ -1,10 +1,33 @@
 {
   "name": "godot-mcp-server",
   "version": "1.0.0",
-  "description": "MCP server bridging AI assistants to the Godot 4 editor (167 tools)",
+  "description": "MCP server bridging AI assistants to the Godot 4 editor and the running game (172 tools)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luanmcosta/godot-mcp.git",
+    "directory": "server"
+  },
+  "homepage": "https://github.com/luanmcosta/godot-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/luanmcosta/godot-mcp/issues"
+  },
+  "keywords": [
+    "godot",
+    "godot4",
+    "mcp",
+    "model-context-protocol",
+    "mcp-server",
+    "claude",
+    "claude-code",
+    "cursor",
+    "ai",
+    "gamedev"
+  ],
   "type": "module",
   "main": "dist/index.js",
-  "bin": { "godot-mcp": "dist/index.js" },
+  "bin": {
+    "godot-mcp": "dist/index.js"
+  },
   "scripts": {
     "build": "tsc && node dist/scripts/gen-presets.js",
     "start": "node dist/index.js",
