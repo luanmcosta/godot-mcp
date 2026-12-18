@@ -4,3 +4,6 @@ server/dist/
 .godot_mcp/
 dev/testproj/
 dev/.logs/
+
+# Asset Store zip (dev/pack_addon.sh)
+/dist/
